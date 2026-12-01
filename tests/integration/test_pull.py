@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from gx.cli import app
@@ -11,6 +12,7 @@ from tests.conftest import (
     create_tmp_branch,
     create_tmp_commit,
     delete_tmp_remote_branch,
+    install_tmp_rejecting_hook,
     make_tmp_dirty,
     push_tmp_branch,
     push_tmp_remote_commit,
@@ -121,3 +123,28 @@ class TestPullDivergence:
         # Then it succeeds and hints that a push is needed
         assert result.exit_code == 0
         assert "gx push" in result.output
+
+    @pytest.mark.parametrize(
+        ("strategy_flag", "hook_name"),
+        [("--rebase", "pre-rebase"), ("--merge", "pre-merge-commit")],
+    )
+    def test_pull_diverged_no_verify_skips_hook(
+        self, tmp_git_repo: Path, strategy_flag: str, hook_name: str
+    ) -> None:
+        """Verify --no-verify reconciles past a hook that would reject the rebase or merge."""
+        # Given origin/main and local main have diverged, and a hook rejects the operation
+        push_tmp_remote_commit(tmp_git_repo)
+        create_tmp_commit(tmp_git_repo)
+        install_tmp_rejecting_hook(repo=tmp_git_repo, hook_name=hook_name)
+        blocked = runner.invoke(app, ["pull", strategy_flag])
+        assert blocked.exit_code == 1
+        assert "hook" in blocked.output.lower()
+        # Abort the merge a hook leaves in progress; a no-op after a refused rebase
+        _run_git("reset", "--merge", cwd=tmp_git_repo)
+
+        # When
+        result = runner.invoke(app, ["pull", strategy_flag, "--no-verify"])
+
+        # Then the remote commit is now in the local branch
+        assert result.exit_code == 0
+        assert git("merge-base", "--is-ancestor", "origin/main", "HEAD").ok

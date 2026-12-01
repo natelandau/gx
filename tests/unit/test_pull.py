@@ -203,6 +203,7 @@ class TestPullFetchAndRebase:
         # Given
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=False)
         mocker.patch("gx.lib.sync.is_rebase_in_progress", autospec=True, return_value=False)
+        mocker.patch("gx.lib.sync.is_merge_in_progress", autospec=True, return_value=False)
         mock_git.side_effect = [
             _ok(stdout="abc123"),  # rev-parse HEAD (before)
             _ok(),  # fetch
@@ -232,6 +233,7 @@ class TestPullFetchAndRebase:
         # Given
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=False)
         mocker.patch("gx.lib.sync.is_rebase_in_progress", autospec=True, return_value=True)
+        mocker.patch("gx.lib.sync.has_unmerged_paths", autospec=True, return_value=True)
         mock_git.side_effect = [
             _ok(stdout="abc123"),  # rev-parse HEAD (before)
             _ok(),  # fetch
@@ -262,6 +264,7 @@ class TestPullFetchAndRebase:
         # Given a dirty tree (so pull stashes) and a rebase that conflicts
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=True)
         mocker.patch("gx.lib.sync.is_rebase_in_progress", autospec=True, return_value=True)
+        mocker.patch("gx.lib.sync.has_unmerged_paths", autospec=True, return_value=True)
         mock_git.side_effect = [
             _ok(),  # rev-parse refs/stash (before)
             _ok(),  # stash --include-untracked

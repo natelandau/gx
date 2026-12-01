@@ -556,31 +556,6 @@ class TestPushExecution:
         assert "GH006" in captured.err
         assert "gx feat --local" in captured.err
 
-    def test_push_has_no_timeout(
-        self,
-        mocker,
-        mock_push_check_git_repo,
-        mock_push_current_branch,
-        mock_push_default_branch,
-        mock_push_tracking_branch,
-        mock_push_git,
-    ):
-        """Verify git push runs without a timeout so slow pre-push hooks are not killed."""
-        # Given
-        mocker.patch("gx.commands.push._count_dirty_files", autospec=True, return_value=(0, 0))
-        mock_push_git.side_effect = [
-            _ok(stdout="abc123"),  # rev-parse remote ref
-            _ok(),  # push
-            _ok(stdout=""),  # log (summary)
-        ]
-
-        # When
-        ctx = typer.Context(TyperCommand("push"))
-        push(ctx=ctx, verbose=0, dry_run=False, force=False, tags=False, no_verify=False)
-
-        # Then
-        assert mock_push_git.call_args_list[1].kwargs["timeout"] is None
-
     def test_push_first_time_no_remote_ref(
         self,
         mocker,

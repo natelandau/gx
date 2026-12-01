@@ -195,42 +195,37 @@ class TestGitFunction:
         assert result.ok is False
         assert result.stderr == "rejected"
 
-    def test_passes_timeout(self, mocker):
-        """Verify git() passes timeout to run_command."""
+    @pytest.mark.parametrize(
+        ("args", "expected_timeout"),
+        [
+            (("status",), 30),
+            (("branch", "--merged"), 30),
+            (("merge", "--no-edit", "main"), None),
+            (("push", "origin", "main"), None),
+            (("branch", "-d", "feature"), None),
+        ],
+    )
+    def test_timeout_applies_only_to_read_only_commands(
+        self, mocker, args: tuple[str, ...], expected_timeout: int | None
+    ):
+        """Verify read-only commands time out and mutating commands, which can run hooks, never do."""
         # Given a mocked run_command
         mock_run = mocker.patch(
             "gx.lib.git.run_command",
             autospec=True,
-            return_value=_completed(argv=("git", "status")),
+            return_value=_completed(argv=("git", *args)),
         )
 
-        # When running with a custom timeout
-        git("status", timeout=60)
+        # When
+        git(*args)
 
-        # Then run_command receives the timeout
-        _, kwargs = mock_run.call_args
-        assert kwargs["timeout"] == 60
-
-    def test_default_timeout(self, mocker):
-        """Verify git() uses 30 second default timeout."""
-        # Given a mocked run_command
-        mock_run = mocker.patch(
-            "gx.lib.git.run_command",
-            autospec=True,
-            return_value=_completed(argv=("git", "status")),
-        )
-
-        # When running without explicit timeout
-        git("status")
-
-        # Then run_command receives 30s timeout
-        _, kwargs = mock_run.call_args
-        assert kwargs["timeout"] == 30
+        # Then
+        assert mock_run.call_args.kwargs["timeout"] == expected_timeout
 
     def test_timeout_returns_failed_result(self, mocker):
         """Verify a timed-out command becomes a failed result instead of raising."""
         # Given run_command times out after git wrote some stderr
-        partial = _completed(argv=("git", "push"), returncode=-9, stderr="Enumerating objects")
+        partial = _completed(argv=("git", "log"), returncode=-9, stderr="partial output")
         mocker.patch(
             "gx.lib.git.run_command",
             autospec=True,
@@ -238,12 +233,12 @@ class TestGitFunction:
         )
 
         # When running the command
-        result = git("push", timeout=5)
+        result = git("log")
 
         # Then the failure carries the partial output and a timeout message
         assert result.ok is False
         assert result.returncode == GIT_TIMEOUT_RETURNCODE
-        assert "Enumerating objects" in result.stderr
+        assert "partial output" in result.stderr
         assert "timed out after 5s" in result.stderr
 
     def test_dry_run_skips_mutating_command(self):

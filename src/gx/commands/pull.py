@@ -13,6 +13,7 @@ from gx.lib.options import (
     DRY_RUN_OPTION,
     FF_ONLY_OPTION,
     MERGE_OPTION,
+    NO_VERIFY_RECONCILE_OPTION,
     REBASE_OPTION,
     VERBOSE_OPTION,
 )
@@ -42,6 +43,7 @@ def pull(
     rebase: bool = REBASE_OPTION,  # noqa: FBT001
     merge: bool = MERGE_OPTION,  # noqa: FBT001
     ff_only: bool = FF_ONLY_OPTION,  # noqa: FBT001
+    no_verify: bool = NO_VERIFY_RECONCILE_OPTION,  # noqa: FBT001
 ) -> None:
     """Pull latest changes from the remote tracking branch.
 
@@ -63,6 +65,7 @@ def pull(
       gx pull              Pull and rebase current branch
       gx pull --rebase     Reconcile a diverged branch by rebasing
       gx pull --merge      Reconcile a diverged branch with a merge commit
+      gx pull --no-verify  Reconcile without running rebase or merge hooks
       gx pull -n           Preview what would happen
       gx pull -v           Pull with debug output
     """
@@ -104,6 +107,7 @@ def pull(
             merge=merge,
             ff_only=ff_only,
             stashed=stashed,
+            no_verify=no_verify,
         )
     else:
         pull_with_rebase(remote, remote_branch, stashed=stashed)

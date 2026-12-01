@@ -36,6 +36,7 @@ READ_ONLY_GIT_COMMANDS: frozenset[str] = frozenset(
         "merge-base",
         "for-each-ref",
         "rev-list",
+        "shortlog",
         "check-ref-format",
         "check-ignore",
     }

@@ -4,11 +4,14 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import typer
+from nclutils.sh import CompletedCommand
 
 from gx.lib.sync import (
     Strategy,
     SyncState,
     classify_sync_state,
+    exit_on_reconcile_failure,
     is_merge_in_progress,
     needs_force_push,
     resolve_strategy,
@@ -104,3 +107,38 @@ def test_needs_force_push_true_after_diverged_rebase(tmp_git_repo: Path) -> None
     )
     # When / Then
     assert needs_force_push("origin/feature") is True
+
+
+@pytest.mark.parametrize(
+    ("operation", "stdout", "has_unmerged", "expected_heading"),
+    [
+        ("merge", "", True, "Merge conflict detected"),
+        ("merge", "CONFLICT (content): Merge conflict in f", False, "Merge conflict detected"),
+        ("merge", "", False, "A git hook stopped the merge"),
+        ("rebase", "", False, "Rebase conflict detected"),
+    ],
+)
+def test_exit_on_reconcile_failure_tells_conflict_from_hook_stop(
+    mocker,
+    capsys: pytest.CaptureFixture[str],
+    operation: str,
+    stdout: str,
+    has_unmerged: bool,
+    expected_heading: str,
+) -> None:
+    """Verify only a merge with no conflict in the index or output is reported as a hook stop."""
+    # Given an operation left in progress, with conflicts possibly staged by rerere.autoUpdate
+    mocker.patch("gx.lib.sync.is_rebase_in_progress", autospec=True, return_value=True)
+    mocker.patch("gx.lib.sync.has_unmerged_paths", autospec=True, return_value=has_unmerged)
+    result = CompletedCommand(
+        argv=("git", operation), returncode=1, stdout=stdout, stderr="", duration=0.0, cwd=None
+    )
+
+    # When
+    with pytest.raises(typer.Exit):
+        exit_on_reconcile_failure(
+            operation=operation, result=result, failure_message="Failed", stashed=False
+        )
+
+    # Then
+    assert expected_heading in capsys.readouterr().err

@@ -34,6 +34,8 @@ from gx.constants import (
 # Matches coreutils `timeout`, so a killed command reads as a timeout rather than a git error
 GIT_TIMEOUT_RETURNCODE = 124
 
+READ_ONLY_GIT_TIMEOUT_SECONDS = 30
+
 _dry_run: bool = False
 
 
@@ -75,7 +77,6 @@ def _is_read_only(args: tuple[str, ...]) -> bool:
 
 def git(
     *args: str,
-    timeout: int | None = 30,
     cwd: Path | None = None,
     run_in_dry_run: bool = False,
 ) -> CompletedCommand:
@@ -83,21 +84,23 @@ def git(
 
     With -vv, stream output to the terminal as it arrives instead of buffering.
     In dry-run mode, mutating commands are skipped and a synthetic success result
-    is returned; read-only commands always execute. A command that exceeds its
-    timeout is killed and returned as a failed result so callers report it like
-    any other git failure.
+    is returned; read-only commands always execute. A read-only command that runs
+    longer than READ_ONLY_GIT_TIMEOUT_SECONDS is killed and returned as a failed result so callers
+    report it like any other git failure. Mutating commands have no timeout,
+    because hooks, network transfers, and large checkouts have no predictable
+    duration.
 
     Args:
         *args: Git subcommand and arguments (e.g., "push", "origin", "main").
-        timeout: Seconds before the command is killed. Defaults to 30. None disables the timeout.
         cwd: Working directory for the command. Defaults to None (uses process cwd).
         run_in_dry_run: Execute even in dry-run mode. Use for a command such as
             `fetch` that changes only remote-tracking refs, so a dry-run preview
             reads the same remote state a real run would. Defaults to False.
     """
     argv = ("git", *args)
+    read_only = _is_read_only(args)
 
-    if _dry_run and not run_in_dry_run and not _is_read_only(args):
+    if _dry_run and not run_in_dry_run and not read_only:
         pp.dryrun(" ".join(argv))
         return CompletedCommand(
             argv=argv, returncode=0, stdout="", stderr="", duration=0.0, cwd=cwd
@@ -108,7 +111,7 @@ def git(
     try:
         return run_command(
             list(argv),
-            timeout=timeout,
+            timeout=READ_ONLY_GIT_TIMEOUT_SECONDS if read_only else None,
             cwd=cwd,
             check=False,
             stream=stream,

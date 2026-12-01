@@ -34,3 +34,15 @@ FF_ONLY_OPTION: bool = typer.Option(
     "--ff-only",
     help="Only fast-forward; fail if the branch has diverged.",
 )
+
+NO_VERIFY_RECONCILE_OPTION: bool = typer.Option(
+    False,  # noqa: FBT003
+    "--no-verify",
+    help="Skip the pre-rebase, pre-merge-commit, and commit-msg hooks when reconciling a diverged branch.",
+)
+
+NO_VERIFY_PUSH_OPTION: bool = typer.Option(
+    False,  # noqa: FBT003
+    "--no-verify",
+    help="Skip the pre-push hook.",
+)

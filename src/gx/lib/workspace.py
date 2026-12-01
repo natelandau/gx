@@ -7,6 +7,8 @@ flows around a potentially-failing git operation.
 
 from __future__ import annotations
 
+from typing import NoReturn
+
 import typer
 from nclutils import pp
 from nclutils.git import is_dirty
@@ -19,7 +21,7 @@ def has_submodules() -> bool:
     return (repo_root() / ".gitmodules").exists()
 
 
-def rollback(*, stashed: bool) -> None:
+def rollback(*, stashed: bool) -> NoReturn:
     """Restore stashed changes after a failed operation, then exit.
 
     Args:
