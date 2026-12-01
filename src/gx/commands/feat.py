@@ -183,7 +183,7 @@ def _prepare_feat_branch(name: str | None, *, local: bool) -> tuple[str, str, st
 
     if not local:
         with pp.step(f"Fetch latest {default} from {config.remote_name}"):
-            raise_on_error(git("fetch", config.remote_name, default))
+            raise_on_error(git("fetch", config.remote_name, default, run_in_dry_run=True))
 
     if branch.startswith(f"{config.branch_prefix}/"):
         pp.warning(f"Currently on {branch}")

@@ -19,7 +19,7 @@ uv run duty test       # pytest with coverage
 
 - Console output: `from nclutils import pp` (`pp.info`, `pp.step`, `pp.debug`, ...). Rich tables and panels: `pp.console().print(...)`. Never `print()` or `rich.Console()`.
 - Git: call `git(...)` from `gx.lib.git`, never `subprocess`. Fail a command on a bad result with `raise_on_error(result)`.
-- Dry run: mutating git commands return a synthetic success with empty output. A git subcommand that only reads goes in `READ_ONLY_GIT_COMMANDS` (`constants.py`), or `READ_ONLY_GIT_COMPOUND_COMMANDS` when only some of its arguments read, or dry run skips it.
+- Dry run: mutating git commands return a synthetic success with empty output. A git subcommand that only reads goes in `READ_ONLY_GIT_COMMANDS` (`constants.py`), or `READ_ONLY_GIT_COMPOUND_COMMANDS` when only some of its arguments read, or dry run skips it. `git("fetch", ..., run_in_dry_run=True)` runs anyway, so a preview reads fresh remote refs.
 - Verbosity: set it with `set_verbosity()` from `gx.lib.nclutils_logging`, not `pp.configure()`, so the git command log follows `-v`.
 - An unborn HEAD (repo with no commits) makes commit-based git queries fail with "malformed object name". Check `has_commits()` from `gx.lib.branch` first.
 - `gx pull` and `gx integrate` share one reconcile engine in `gx.lib.sync`. Change divergence handling there, not in either command.

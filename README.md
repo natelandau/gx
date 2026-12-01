@@ -245,13 +245,13 @@ If you run `gx done` from a worktree, gx removes the worktree and shows a `cd` c
 
 These options apply to all commands:
 
-| Option            | Description                                                                     |
-| ----------------- | ------------------------------------------------------------------------------- |
-| `-v`              | Show debug output, including each git command that gx runs.                     |
-| `-vv`             | Also show the output of each git command.                                       |
-| `-n`, `--dry-run` | Show the changes without making them. Commands that change the repository only. |
-| `-h`, `--help`    | Show help for gx or for a command.                                              |
-| `-V`, `--version` | Show the gx version.                                                            |
+| Option            | Description                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-v`              | Show debug output, including each git command that gx runs.                                                                                                        |
+| `-vv`             | Also show the output of each git command.                                                                                                                          |
+| `-n`, `--dry-run` | Show the changes without making them. Commands that change the repository only. gx fetches from the remote first, so the preview uses the current remote branches. |
+| `-h`, `--help`    | Show help for gx or for a command.                                                                                                                                 |
+| `-V`, `--version` | Show the gx version.                                                                                                                                               |
 
 You can put `-v` before or after the command: `gx -v push` and `gx push -v` do the same. For `gx status`, put it before the command.
 

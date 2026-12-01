@@ -69,6 +69,22 @@ class TestCleanIntegration:
 
         assert "feat/old" in all_local_branches()
 
+    def test_dry_run_sees_remote_deletion_since_last_fetch(self, tmp_git_repo):
+        """Verify clean --dry-run fetches, so a branch deleted on the remote is listed."""
+        # Given a pushed branch deleted on the remote without a local fetch
+        create_tmp_branch(tmp_git_repo, "feat/old")
+        create_tmp_commit(tmp_git_repo, "work")
+        push_tmp_branch(tmp_git_repo)
+        checkout_tmp_branch(tmp_git_repo, "main")
+        _run_git("branch", "-D", "feat/old", cwd=tmp_git_repo.parent / "remote.git")
+
+        # When
+        result = runner.invoke(app, ["clean", "-n"])
+
+        # Then
+        assert result.exit_code == 0, result.output
+        assert "feat/old" in result.output
+
 
 class TestCleanEmptyRepo:
     """Tests for gx clean in a brand-new repo with no commits."""

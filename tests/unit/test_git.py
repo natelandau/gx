@@ -268,6 +268,25 @@ class TestGitFunction:
         # Then the command is actually executed
         assert result.stdout == "on branch main"
 
+    def test_dry_run_executes_command_marked_run_in_dry_run(self, mocker):
+        """Verify dry-run executes a mutating command passed run_in_dry_run=True."""
+        # Given dry-run is active
+        set_dry_run(enabled=True)
+
+        # Given a mocked run_command
+        mock_run = mocker.patch(
+            "gx.lib.git.run_command",
+            autospec=True,
+            return_value=_completed(argv=("git", "fetch", "origin"), returncode=0),
+        )
+
+        # When running fetch marked to run in dry-run
+        git("fetch", "origin", run_in_dry_run=True)
+
+        # Then the command is actually executed
+        mock_run.assert_called_once()
+        assert mock_run.call_args.args[0] == ["git", "fetch", "origin"]
+
     def test_dry_run_calls_dryrun_helper(self, mocker):
         """Verify dry-run uses dryrun() helper for skipped commands."""
         # Given dry-run is active

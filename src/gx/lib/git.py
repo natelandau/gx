@@ -64,7 +64,12 @@ def _is_read_only(args: tuple[str, ...]) -> bool:
     return False
 
 
-def git(*args: str, timeout: int | None = 30, cwd: Path | None = None) -> CompletedCommand:
+def git(
+    *args: str,
+    timeout: int | None = 30,
+    cwd: Path | None = None,
+    run_in_dry_run: bool = False,
+) -> CompletedCommand:
     """Execute a git command and return the nclutils :class:`CompletedCommand`.
 
     With -vv, stream output to the terminal as it arrives instead of buffering.
@@ -77,10 +82,13 @@ def git(*args: str, timeout: int | None = 30, cwd: Path | None = None) -> Comple
         *args: Git subcommand and arguments (e.g., "push", "origin", "main").
         timeout: Seconds before the command is killed. Defaults to 30. None disables the timeout.
         cwd: Working directory for the command. Defaults to None (uses process cwd).
+        run_in_dry_run: Execute even in dry-run mode. Use for a command such as
+            `fetch` that changes only remote-tracking refs, so a dry-run preview
+            reads the same remote state a real run would. Defaults to False.
     """
     argv = ("git", *args)
 
-    if _dry_run and not _is_read_only(args):
+    if _dry_run and not run_in_dry_run and not _is_read_only(args):
         pp.dryrun(" ".join(argv))
         return CompletedCommand(
             argv=argv, returncode=0, stdout="", stderr="", duration=0.0, cwd=cwd
