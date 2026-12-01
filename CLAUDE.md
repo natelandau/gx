@@ -25,7 +25,10 @@ uv run ruff check src/   # Check code quality
 uv run ruff format src/  # Format code
 ```
 
-The lint and test duties run through `gate-cache`, so each one skips when it already passed on the same working-tree content. `uv run gate-cache status` shows which gates passed. `GATE_CACHE_DISABLE=1 uv run duty test` forces a run. `duty test` with extra pytest arguments always runs.
+The `test` and `prek` duties run through `gate-cache`, so each one skips when it already passed on the same working-tree content. The ruff, ty, and typos duties are fast and always run. `uv run gate-cache status` shows which gates passed. `GATE_CACHE_DISABLE=1 uv run duty test` forces a run. `duty test` with extra pytest arguments always runs.
+
+- Run checks only through `uv run duty lint` and `uv run duty test`, never by calling pytest or prek directly. A direct run neither reads nor writes the shared gate-cache markers.
+- Run `uv run gate-cache --skill` and read its guide before adding, changing, or removing a gate in `duties.py`.
 
 ## Architecture
 

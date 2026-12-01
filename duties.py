@@ -24,6 +24,8 @@ PY_SRC_LIST = tuple(str(_) for _ in PY_SRC_PATHS)
 FORMAT_LIST = (*PY_SRC_LIST, *(_ for _ in ("docs/", "README.md") if Path(_).exists()))
 CI = os.environ.get("CI", "").strip().lower() in {"1", "true", "yes"}
 PROJECT_ROOT = Path(__file__).parent
+# Lives in the git-ignored .cache/ so writing it doesn't change the tree gate-cache hashes
+JUNIT_REPORT = ".cache/junit.xml"
 VERSION = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
 
 
@@ -40,19 +42,6 @@ def strip_ansi(text: str) -> str:
 
     # Replace [ with \[ so rich doesn't interpret output as style tags
     return ansi_chars.sub("", text).replace("[", r"\[")
-
-
-def gated(name: str, cmd: list[str]) -> list[str]:
-    """Wrap a gate command in gate-cache so it skips on a tree where it already passed.
-
-    Args:
-        name (str): Marker name for the gate.
-        cmd (list[str]): Command to run.
-
-    Returns:
-        list[str]: The command prefixed with the gate-cache invocation.
-    """
-    return ["gate-cache", "--name", name, "--", *cmd]
 
 
 def pyprefix(title: str) -> str:
@@ -83,7 +72,7 @@ def clean(ctx: Context) -> None:
 def ruff(ctx: Context) -> None:
     """Check the code quality with ruff."""
     ctx.run(
-        gated("ruff", ["ruff", "check", "--config", "pyproject.toml", "--no-fix", *PY_SRC_LIST]),
+        ["ruff", "check", "--config", "pyproject.toml", "--no-fix", *PY_SRC_LIST],
         title=pyprefix("code quality check"),
     )
 
@@ -92,7 +81,7 @@ def ruff(ctx: Context) -> None:
 def format(ctx: Context) -> None:  # noqa: A001
     """Format the code with ruff."""
     ctx.run(
-        gated("format", ["ruff", "format", "--check", "--config", "pyproject.toml", *FORMAT_LIST]),
+        ["ruff", "format", "--check", "--config", "pyproject.toml", *FORMAT_LIST],
         title=pyprefix("code formatting"),
     )
 
@@ -101,7 +90,7 @@ def format(ctx: Context) -> None:  # noqa: A001
 def ty(ctx: Context) -> None:
     """Check the code with ty."""
     ctx.run(
-        gated("ty", ["ty", "check", "src/", "tests/"]),
+        ["ty", "check", "src/", "tests/"],
         title="ty check",
     )
 
@@ -110,7 +99,7 @@ def ty(ctx: Context) -> None:
 def typos(ctx: Context) -> None:
     """Check the code with typos."""
     ctx.run(
-        gated("typos", ["typos", "--config", ".typos.toml"]),
+        ["typos", "--config", ".typos.toml"],
         title=pyprefix("typos check"),
     )
 
@@ -151,11 +140,12 @@ def test(ctx: Context, *cli_args: str) -> None:
         "--cov-config=pyproject.toml",
         "--cov-report=xml",
         "--cov-report=term",
+        f"--junitxml={JUNIT_REPORT}",
         *cli_args,
     ]
     # A marker covers the name, not the arguments, so a filtered pass must not skip the full suite
     ctx.run(
-        cmd if cli_args else gated("test", cmd),
+        cmd if cli_args else ["gate-cache", "--name", "test", "--junit", JUNIT_REPORT, "--", *cmd],
         title=pyprefix("Running tests - this may take a while"),
         capture=CI,
     )
