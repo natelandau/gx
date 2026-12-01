@@ -181,6 +181,21 @@ def delete_tmp_remote_branch(repo: Path, name: str) -> None:
     _run_git("fetch", "--prune", cwd=repo)
 
 
+def remove_tmp_remote(repo: Path, name: str = "origin") -> None:
+    """Remove a remote, leaving a repo that only has local branches."""
+    _run_git("remote", "remove", name, cwd=repo)
+
+
+def reset_tmp_branch(repo: Path, ref: str) -> None:
+    """Hard-reset the current branch to `ref`, such as to leave it behind its upstream."""
+    _run_git("reset", "--hard", ref, cwd=repo)
+
+
+def unset_tmp_upstream(repo: Path) -> None:
+    """Remove the current branch's upstream, so a pull has nothing to pull from."""
+    _run_git("branch", "--unset-upstream", cwd=repo)
+
+
 def create_tmp_worktree(repo: Path, branch: str, worktree_path: Path | None = None) -> Path:
     """Create a git worktree. Returns the worktree path."""
     if worktree_path is None:

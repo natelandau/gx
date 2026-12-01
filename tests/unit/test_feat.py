@@ -368,6 +368,14 @@ class TestFeatBranchMode:
                 "gx feat --local login",
                 id="ahead_warns_with_hint",
             ),
+            pytest.param(
+                3,
+                False,
+                "My Feature",
+                "3 commits not on origin/main",
+                "gx feat --local my-feature",
+                id="hint_uses_normalized_name",
+            ),
             pytest.param(0, False, None, None, None, id="in_sync_no_warning"),
             pytest.param(3, True, None, None, None, id="local_flag_skips_warning"),
         ],
@@ -413,7 +421,7 @@ class TestFeatBranchMode:
         mocker.patch("gx.commands.feat.default_branch", return_value="main")
         mocker.patch("gx.commands.feat.branch_exists", return_value=False)
         mocker.patch("gx.commands.feat._resolve_branch_name", return_value="feat/1")
-        mocker.patch("gx.commands.feat.repo_root", return_value=tmp_path)
+        mocker.patch("gx.commands.feat.main_worktree_path", return_value=tmp_path)
         mocker.patch("gx.commands.feat.ahead_behind", return_value=(2, 0))
 
         def git_side_effect(*args: str, **kwargs: str) -> CompletedCommand:
@@ -447,7 +455,7 @@ class TestFeatWorktreeMode:
         mocker.patch("gx.commands.feat.default_branch", return_value="main")
         mocker.patch("gx.commands.feat.branch_exists", return_value=False)
         mocker.patch("gx.commands.feat._resolve_branch_name", return_value="feat/1")
-        mocker.patch("gx.commands.feat.repo_root", return_value=tmp_path)
+        mocker.patch("gx.commands.feat.main_worktree_path", return_value=tmp_path)
 
         def git_side_effect(*args: str, **kwargs: str) -> CompletedCommand:
             if args[0] == "fetch":
@@ -493,7 +501,7 @@ class TestFeatWorktreeMode:
         mocker.patch("gx.commands.feat.default_branch", return_value="main")
         mocker.patch("gx.commands.feat.branch_exists", return_value=False)
         mocker.patch("gx.commands.feat._resolve_branch_name", return_value="feat/1")
-        mocker.patch("gx.commands.feat.repo_root", return_value=tmp_path)
+        mocker.patch("gx.commands.feat.main_worktree_path", return_value=tmp_path)
 
         def git_side_effect(*args: str, **kwargs: str) -> CompletedCommand:
             if args[0] == "fetch":
@@ -546,7 +554,7 @@ class TestFeatWorktreeMode:
         mocker.patch("gx.commands.feat.default_branch", return_value="main")
         mocker.patch("gx.commands.feat.branch_exists", return_value=False)
         mocker.patch("gx.commands.feat._resolve_branch_name", return_value="feat/1")
-        mocker.patch("gx.commands.feat.repo_root", return_value=tmp_path)
+        mocker.patch("gx.commands.feat.main_worktree_path", return_value=tmp_path)
 
         mock_git = mocker.patch("gx.commands.feat.git")
         mock_git.return_value = _completed(returncode=0, stdout="", stderr="")
@@ -575,7 +583,7 @@ class TestFeatWorktreeMode:
         mocker.patch("gx.commands.feat.default_branch", return_value="main")
         mocker.patch("gx.commands.feat.branch_exists", return_value=False)
         mocker.patch("gx.commands.feat._resolve_branch_name", return_value="feat/1")
-        mocker.patch("gx.commands.feat.repo_root", return_value=tmp_path)
+        mocker.patch("gx.commands.feat.main_worktree_path", return_value=tmp_path)
 
         def git_side_effect(*args: str, **kwargs: str) -> CompletedCommand:
             if args[0] == "check-ignore":

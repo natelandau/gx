@@ -8,13 +8,13 @@ Usage:
     from gx.lib.stale_analyzer import CleanCandidate, StaleAnalyzer
 
     analyzer = StaleAnalyzer(protected=frozenset({"main"}), force=False)
-    wt_candidates, br_candidates, skipped = analyzer.analyze()
+    analysis = analyzer.analyze()
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from nclutils.git import (
     all_local_branches,
@@ -25,12 +25,12 @@ from nclutils.git import (
     tracking_branch,
 )
 
-from gx.lib.branch import default_branch, has_commits
+from gx.lib.branch import comparison_ref, default_branch, has_commits
 from gx.lib.worktree import checked_out_branches, list_worktrees, read_worktree_entries
 
 if TYPE_CHECKING:
     from gx.constants import StaleReason
-    from gx.lib.worktree import WorktreeInfo
+    from gx.lib.worktree import WorktreeEntry, WorktreeInfo
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,27 @@ class CleanCandidate:
     branch: str
     reason: StaleReason
     worktree: WorktreeInfo | None = None
+
+
+class StaleAnalysis(NamedTuple):
+    """What `StaleAnalyzer.analyze` found, split by how clean should treat each item.
+
+    Attributes:
+        worktrees: Stale worktrees to remove along with their branches.
+        branches: Stale standalone branches to delete.
+        skipped: Stale worktrees left alone because they have uncommitted changes.
+    """
+
+    worktrees: list[CleanCandidate]
+    branches: list[CleanCandidate]
+    skipped: list[CleanCandidate]
+
+
+class StaleWorktrees(NamedTuple):
+    """Stale worktrees, split into those to remove and dirty ones to skip."""
+
+    candidates: list[CleanCandidate]
+    skipped: list[CleanCandidate]
 
 
 def _classify_stale(*, is_gone: bool, is_merged: bool, is_empty_branch: bool) -> StaleReason | None:
@@ -78,35 +99,35 @@ class StaleAnalyzer:
         self.protected = protected
         self.force = force
 
-    def analyze(
-        self,
-    ) -> tuple[list[CleanCandidate], list[CleanCandidate], list[CleanCandidate]]:
+    def analyze(self) -> StaleAnalysis:
         """Run full analysis and return stale worktrees, branches, and skipped items.
 
         Returns:
-            A 3-tuple of (worktree candidates, branch candidates, skipped dirty worktrees).
+            StaleAnalysis: Worktree candidates, branch candidates, and skipped dirty worktrees.
         """
         # An unborn HEAD has no commits, so there is nothing stale to clean and
         # the merged/empty queries would abort against a ref with no commit object.
         if not has_commits():
-            return [], [], []
+            return StaleAnalysis(worktrees=[], branches=[], skipped=[])
 
         target = default_branch()
         entries = read_worktree_entries()
-        wt_candidates, wt_skipped = self._find_stale_worktrees(target, entries)
+        stale_worktrees = self._find_stale_worktrees(target=target, entries=entries)
         # Git cannot delete a branch checked out in any worktree, including the main one
         # and locked ones whose folder is gone, which `list_worktrees` leaves out.
         worktree_branch_names = (
-            {c.branch for c in wt_candidates}
-            | {c.branch for c in wt_skipped}
+            {c.branch for c in stale_worktrees.candidates}
+            | {c.branch for c in stale_worktrees.skipped}
             | checked_out_branches(entries)
         )
         br_candidates = self._find_stale_branches(worktree_branch_names, target)
-        return wt_candidates, br_candidates, wt_skipped
+        return StaleAnalysis(
+            worktrees=stale_worktrees.candidates,
+            branches=br_candidates,
+            skipped=stale_worktrees.skipped,
+        )
 
-    def _find_stale_worktrees(
-        self, target: str, entries: list[dict[str, str]]
-    ) -> tuple[list[CleanCandidate], list[CleanCandidate]]:
+    def _find_stale_worktrees(self, target: str, entries: list[WorktreeEntry]) -> StaleWorktrees:
         """Identify stale worktrees for cleanup.
 
         Args:
@@ -114,12 +135,11 @@ class StaleAnalyzer:
             entries: Worktree registrations read once by `analyze`.
 
         Returns:
-            A tuple of (candidates, skipped) where skipped contains dirty worktrees
-            when force=False.
+            StaleWorktrees: Candidates, plus dirty worktrees skipped when force=False.
         """
         worktrees = list_worktrees(entries)
         if not worktrees:
-            return [], []
+            return StaleWorktrees(candidates=[], skipped=[])
 
         candidates: list[CleanCandidate] = []
         skipped: list[CleanCandidate] = []
@@ -148,7 +168,7 @@ class StaleAnalyzer:
             else:
                 candidates.append(candidate)
 
-        return candidates, skipped
+        return StaleWorktrees(candidates=candidates, skipped=skipped)
 
     def _find_stale_branches(
         self, worktree_branches: set[str], target: str
@@ -159,7 +179,7 @@ class StaleAnalyzer:
             worktree_branches: Branches checked out in a worktree, which git cannot delete.
             target: The default branch that branches are compared against.
         """
-        merged = merged_branches(target)
+        merged = merged_branches(comparison_ref(target))
         gone = gone_branches()
 
         all_branches = all_local_branches()
