@@ -38,7 +38,8 @@ def _load_toml() -> dict:
     """Load config from TOML file if it exists.
 
     Returns:
-        A dict of parsed TOML data, or empty dict if the file is missing or invalid.
+        A dict of parsed TOML data, or empty dict if the file is missing, unreadable,
+        or invalid.
     """
     config_path = CONFIG_DIR / "config.toml"
     if not config_path.is_file():
@@ -47,8 +48,11 @@ def _load_toml() -> dict:
     try:
         with config_path.open("rb") as f:
             return tomllib.load(f)
-    except tomllib.TOMLDecodeError:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
         pp.warning(f"Invalid TOML in config file {config_path}, using defaults.")
+        return {}
+    except OSError as e:
+        pp.warning(f"Could not read config file {config_path}: {e.strerror}. Using defaults.")
         return {}
 
 
@@ -111,7 +115,7 @@ def _valid_choice_or_warn(
     """
     if value in choices:
         return value
-    pp.warning(f"{source} must be one of {sorted(choices)}. {action}.")
+    pp.warning(f"{source} must be one of {sorted(choices)}, got {value!r}. {action}.")
     return None
 
 
@@ -136,6 +140,23 @@ def _extract_display_values(display: dict) -> dict:
     return values
 
 
+def _extract_table(data: dict, name: str) -> dict:
+    """Return a top-level TOML table, warning when the key holds something else.
+
+    Args:
+        data: Parsed TOML dict.
+        name: The table name (e.g. "branches").
+
+    Returns:
+        The table, or an empty dict if it is absent or not a table.
+    """
+    table = data.get(name, {})
+    if isinstance(table, dict):
+        return table
+    pp.warning(f"Config: [{name}] must be a table, got {type(table).__name__}. Skipping.")
+    return {}
+
+
 def _extract_toml_values(data: dict) -> dict:
     """Extract and validate known config values from parsed TOML data.
 
@@ -147,35 +168,31 @@ def _extract_toml_values(data: dict) -> dict:
     """
     values: dict = {}
 
-    branches = data.get("branches", {})
-    if isinstance(branches, dict):
-        if prefix := _extract_str(branches, "prefix", "branches.prefix"):
-            values["branch_prefix"] = prefix
-        if "protected" in branches:
-            protected = branches["protected"]
-            if isinstance(protected, list) and all(isinstance(b, str) for b in protected):
-                values["protected_branches"] = frozenset(protected)
-            else:
-                pp.warning("Config: branches.protected must be a list of strings. Skipping.")
+    branches = _extract_table(data, "branches")
+    if prefix := _extract_str(branches, "prefix", "branches.prefix"):
+        values["branch_prefix"] = prefix
+    if "protected" in branches:
+        protected = branches["protected"]
+        if isinstance(protected, list) and all(isinstance(b, str) for b in protected):
+            values["protected_branches"] = frozenset(protected)
+        else:
+            pp.warning(
+                f"Config: branches.protected must be a list of strings, got {protected!r}. "
+                "Skipping."
+            )
 
-    worktree = data.get("worktree", {})
-    if isinstance(worktree, dict) and (
-        directory := _extract_str(worktree, "directory", "worktree.directory")
-    ):
+    worktree = _extract_table(data, "worktree")
+    if directory := _extract_str(worktree, "directory", "worktree.directory"):
         values["worktree_directory"] = directory
 
-    remote = data.get("remote", {})
-    if isinstance(remote, dict) and (name := _extract_str(remote, "name", "remote.name")):
+    remote = _extract_table(data, "remote")
+    if name := _extract_str(remote, "name", "remote.name"):
         values["remote_name"] = name
 
-    display = data.get("display", {})
-    if isinstance(display, dict):
-        values.update(_extract_display_values(display))
+    values.update(_extract_display_values(_extract_table(data, "display")))
 
-    integrate = data.get("integrate", {})
-    if isinstance(integrate, dict) and (
-        strategy := _extract_str(integrate, "strategy", "integrate.strategy")
-    ):
+    integrate = _extract_table(data, "integrate")
+    if strategy := _extract_str(integrate, "strategy", "integrate.strategy"):
         valid = _valid_choice_or_warn(
             strategy, VALID_STRATEGIES, "Config: integrate.strategy", "Skipping"
         )

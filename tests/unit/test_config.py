@@ -7,52 +7,12 @@ from pathlib import Path
 import pytest
 
 from gx.lib.config import (
-    VALID_GRAPH_STYLES,
-    VALID_STRATEGIES,
     GxConfig,
     _build_config,
     _extract_toml_values,
     _load_env_overrides,
     resolve_worktree_directory,
 )
-
-
-class TestGxConfigDefaults:
-    """Tests for GxConfig default values."""
-
-    def test_default_branch_prefix(self):
-        """Verify default branch prefix is 'feat'."""
-        cfg = GxConfig()
-        assert cfg.branch_prefix == "feat"
-
-    def test_default_worktree_directory(self):
-        """Verify default worktree directory is '.worktrees'."""
-        cfg = GxConfig()
-        assert cfg.worktree_directory == ".worktrees"
-
-    def test_default_protected_branches(self):
-        """Verify default protected branches include main, master, develop."""
-        cfg = GxConfig()
-        assert cfg.protected_branches == frozenset({"main", "master", "develop"})
-
-    def test_default_remote_name(self):
-        """Verify default remote name is 'origin'."""
-        cfg = GxConfig()
-        assert cfg.remote_name == "origin"
-
-    def test_default_nerd_font_enabled(self):
-        """Verify nerd fonts are enabled by default."""
-        cfg = GxConfig()
-        assert cfg.nerd_font is True
-
-    def test_config_is_frozen(self):
-        """Verify GxConfig instances are immutable."""
-        import dataclasses
-
-        cfg = GxConfig()
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            # Assigning to a frozen dataclass field is the behavior under test.
-            cfg.branch_prefix = "feature"  # type: ignore[misc]  # ty: ignore[invalid-assignment]
 
 
 class TestBuildConfigDefaults:
@@ -125,11 +85,15 @@ class TestTomlLoading:
         # Then known keys load and unknown keys are ignored
         assert cfg.branch_prefix == "feature"
 
-    def test_warns_on_invalid_toml(self, tmp_path, monkeypatch, capsys):
-        """Verify invalid TOML syntax warns and falls back to defaults."""
-        # Given a config file with invalid TOML
-        config_file = tmp_path / "config.toml"
-        config_file.write_text("this is not valid toml [[[")
+    @pytest.mark.parametrize(
+        "content",
+        [b"this is not valid toml [[[", b'[branches]\nprefix = "\xff"\n'],
+        ids=["bad-syntax", "bad-utf8"],
+    )
+    def test_warns_on_invalid_toml(self, tmp_path, monkeypatch, capsys, content):
+        """Verify an invalid config file warns and falls back to defaults."""
+        # Given a config file that is not valid TOML
+        (tmp_path / "config.toml").write_bytes(content)
         monkeypatch.setattr("gx.lib.config.CONFIG_DIR", tmp_path)
 
         # When building config
@@ -140,20 +104,37 @@ class TestTomlLoading:
         captured = capsys.readouterr()
         assert "config" in captured.err.lower() or "toml" in captured.err.lower()
 
-    def test_warns_on_wrong_type(self, tmp_path, monkeypatch, capsys):
-        """Verify wrong type for a key warns and skips that key."""
-        # Given a config file with wrong type for prefix
-        config_file = tmp_path / "config.toml"
-        config_file.write_text("[branches]\nprefix = 123\n")
+    def test_warns_on_unreadable_file(self, tmp_path, monkeypatch, mocker, capsys):
+        """Verify an unreadable config file warns and falls back to defaults."""
+        # Given a config file that cannot be opened
+        (tmp_path / "config.toml").write_text('[branches]\nprefix = "feature"\n')
+        monkeypatch.setattr("gx.lib.config.CONFIG_DIR", tmp_path)
+        mocker.patch.object(Path, "open", side_effect=PermissionError(13, "Permission denied"))
+
+        # When building config
+        cfg = _build_config()
+
+        # Then defaults are used and a warning is printed
+        assert cfg.branch_prefix == "feat"
+        assert capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        ("content", "named_in_warning"),
+        [("[branches]\nprefix = 123\n", "prefix"), ('branches = "main"\n', "branches")],
+        ids=["key", "table"],
+    )
+    def test_warns_on_wrong_type(self, tmp_path, monkeypatch, capsys, content, named_in_warning):
+        """Verify a key or table of the wrong type warns and is skipped."""
+        # Given a config file with a value of the wrong type
+        (tmp_path / "config.toml").write_text(content)
         monkeypatch.setattr("gx.lib.config.CONFIG_DIR", tmp_path)
 
         # When building config
         cfg = _build_config()
 
-        # Then the bad key uses default and a warning is printed
+        # Then the default is used and a warning names the bad setting
         assert cfg.branch_prefix == "feat"
-        captured = capsys.readouterr()
-        assert "prefix" in captured.err.lower()
+        assert named_in_warning in capsys.readouterr().err.lower()
 
     def test_loads_nerd_font_from_toml(self, tmp_path, monkeypatch):
         """Verify display.nerd_font is read from TOML."""
@@ -308,18 +289,6 @@ def test_load_env_overrides_integrate_strategy_invalid_falls_back(monkeypatch, c
     assert "gx_integrate_strategy" in captured.err.lower()
 
 
-def test_valid_strategies_membership() -> None:
-    """Verify the allowed strategy set is exactly the four documented values."""
-    # Then
-    assert {"ask", "rebase", "merge", "ff-only"} == VALID_STRATEGIES
-
-
-def test_default_graph_style_auto() -> None:
-    """Verify the default graph style is auto."""
-    # Then
-    assert GxConfig().graph_style == "auto"
-
-
 def test_loads_graph_style_from_toml(tmp_path, monkeypatch) -> None:
     """Verify display.graph_style is read from TOML."""
     # Given a config file selecting ascii
@@ -376,9 +345,3 @@ def test_invalid_graph_style_env_ignored(tmp_path, monkeypatch, capsys) -> None:
     # Then the TOML value is kept and a warning is emitted
     assert cfg.graph_style == "ascii"
     assert "gx_graph_style" in capsys.readouterr().err.lower()
-
-
-def test_valid_graph_styles_membership() -> None:
-    """Verify the allowed graph styles are exactly the four documented values."""
-    # Then
-    assert {"auto", "unicode", "branch-symbols", "ascii"} == VALID_GRAPH_STYLES

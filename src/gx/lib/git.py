@@ -24,7 +24,12 @@ from nclutils.git import is_git_installed, is_git_repo
 from nclutils.pp.constants import Verbosity
 from nclutils.sh import CompletedCommand, ShellCommandTimeoutError, run_command
 
-from gx.constants import READ_ONLY_GIT_COMMANDS, READ_ONLY_GIT_COMPOUND_COMMANDS
+from gx.constants import (
+    MUTATING_GIT_COMPOUND_FLAGS,
+    READ_ONLY_BARE_GIT_COMMANDS,
+    READ_ONLY_GIT_COMMANDS,
+    READ_ONLY_GIT_COMPOUND_COMMANDS,
+)
 
 # Matches coreutils `timeout`, so a killed command reads as a timeout rather than a git error
 GIT_TIMEOUT_RETURNCODE = 124
@@ -46,9 +51,9 @@ def get_dry_run() -> bool:
 def _is_read_only(args: tuple[str, ...]) -> bool:
     """Return True if the git subcommand is read-only.
 
-    Supports simple commands (always read-only like `status`, `log`) and compound
-    commands (read-only only with specific subcommands/flags like `branch --merged`
-    but not `branch -d`).
+    Supports simple commands (always read-only like `status`, `log`), bare listing
+    commands (`remote`), and compound commands (read-only only with specific
+    subcommands/flags like `branch --merged`, but not `branch -d` or `branch -r -d`).
     """
     if not args:
         return False
@@ -58,10 +63,14 @@ def _is_read_only(args: tuple[str, ...]) -> bool:
     if cmd in READ_ONLY_GIT_COMMANDS:
         return True
 
-    if cmd in READ_ONLY_GIT_COMPOUND_COMMANDS and len(args) > 1:
-        return args[1] in READ_ONLY_GIT_COMPOUND_COMMANDS[cmd]
+    if len(args) == 1:
+        return cmd in READ_ONLY_BARE_GIT_COMMANDS
 
-    return False
+    if args[1] not in READ_ONLY_GIT_COMPOUND_COMMANDS.get(cmd, frozenset()):
+        return False
+
+    mutating_flags = MUTATING_GIT_COMPOUND_FLAGS.get(cmd, frozenset())
+    return not any(arg.split("=", 1)[0] in mutating_flags for arg in args[2:])
 
 
 def git(
