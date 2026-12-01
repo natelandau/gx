@@ -167,6 +167,7 @@ gx pull              # fetch and rebase
 gx pull --rebase     # if the branch diverged, rebase without a prompt
 gx pull --merge      # if the branch diverged, merge without a prompt
 gx pull --ff-only    # fast-forward only, and fail if the branch diverged
+gx pull --no-verify  # if the branch diverged, skip the rebase and merge hooks
 ```
 
 gx does these steps:
@@ -182,6 +183,8 @@ A branch has diverged when it and its upstream both have commits that the other 
 
 If a rebase or merge has a conflict, gx stops with the operation in progress and shows how to continue. Your changes stay in the stash. After you resolve the conflict, run `git stash pop` to restore them.
 
+If a git hook stops the rebase or merge, gx shows the hook's message. To skip the `pre-rebase`, `pre-merge-commit`, and `commit-msg` hooks, use `--no-verify`.
+
 ### gx integrate
 
 `gx integrate` brings the commits of another branch into the current branch. The short form is `gx int`.
@@ -190,6 +193,7 @@ If a rebase or merge has a conflict, gx stops with the operation in progress and
 gx integrate               # bring in the upstream
 gx integrate main          # bring main into the current branch
 gx integrate main --merge  # merge main in, with no prompt
+gx integrate --no-verify   # skip the rebase and merge hooks
 gx int main -n             # preview the result
 ```
 
@@ -199,7 +203,7 @@ The result depends on how the two branches relate:
 
 - If the current branch already has all the commits, gx does nothing.
 - If the current branch is only behind, gx fast-forwards it.
-- If the branches diverged, gx shows the commits on each side and then rebases or merges. To skip the prompt, use `--rebase`, `--merge`, or `--ff-only`, or set `integrate.strategy`. `--ff-only` fails if the branches diverged.
+- If the branches diverged, gx shows the commits on each side and then rebases or merges. To skip the prompt, use `--rebase`, `--merge`, or `--ff-only`, or set `integrate.strategy`. `--ff-only` fails if the branches diverged. `--no-verify` skips the `pre-rebase`, `pre-merge-commit`, and `commit-msg` hooks.
 
 Unlike `gx pull`, `gx integrate` does not stash. If you have uncommitted changes, gx stops. Commit or stash them first.
 

@@ -13,6 +13,7 @@ from gx.lib.options import (
     DRY_RUN_OPTION,
     FF_ONLY_OPTION,
     MERGE_OPTION,
+    NO_VERIFY_RECONCILE_OPTION,
     REBASE_OPTION,
     VERBOSE_OPTION,
 )
@@ -79,7 +80,7 @@ def _compare_to_target(branch: str, target_ref: str) -> tuple[int, int, SyncStat
 
 
 @app.callback(invoke_without_command=True)
-def integrate(
+def integrate(  # noqa: PLR0913, PLR0917
     ctx: typer.Context,  # noqa: ARG001
     ref: str | None = REF_ARGUMENT,
     verbose: int = VERBOSE_OPTION,
@@ -87,6 +88,7 @@ def integrate(
     rebase: bool = REBASE_OPTION,  # noqa: FBT001
     merge: bool = MERGE_OPTION,  # noqa: FBT001
     ff_only: bool = FF_ONLY_OPTION,  # noqa: FBT001
+    no_verify: bool = NO_VERIFY_RECONCILE_OPTION,  # noqa: FBT001
 ) -> None:
     """Reconcile the current branch with another ref, guiding rebase vs merge.
 
@@ -101,6 +103,7 @@ def integrate(
       gx integrate              Reconcile with the upstream
       gx integrate main         Bring main into the current branch
       gx integrate main --merge Merge main in without prompting
+      gx integrate --no-verify  Reconcile without running rebase or merge hooks
       gx int main -n            Preview integrating main
     """
     if verbose:
@@ -153,7 +156,14 @@ def integrate(
         return
 
     reconcile_divergence(
-        branch, target_ref, ahead, behind, rebase=rebase, merge=merge, ff_only=ff_only
+        branch,
+        target_ref,
+        ahead,
+        behind,
+        rebase=rebase,
+        merge=merge,
+        ff_only=ff_only,
+        no_verify=no_verify,
     )
     pp.success(
         f"Would integrate {target_ref} into {branch}."

@@ -8,6 +8,7 @@ from tests.conftest import (
     checkout_tmp_branch,
     create_tmp_branch,
     create_tmp_commit,
+    install_tmp_rejecting_hook,
     make_tmp_dirty,
     push_tmp_branch,
 )
@@ -54,13 +55,7 @@ class TestPushIntegration:
 
     def test_push_no_verify_skips_pre_push_hook(self, tmp_git_repo):
         """Verify --no-verify pushes past a pre-push hook that would reject the push."""
-        hooks = tmp_git_repo / ".hooks"
-        hooks.mkdir()
-        hook = hooks / "pre-push"
-        hook.write_text("#!/bin/sh\nexit 1\n")
-        hook.chmod(0o755)
-        # A local hooksPath overrides any global one on the developer's machine
-        git("config", "core.hooksPath", str(hooks))
+        install_tmp_rejecting_hook(repo=tmp_git_repo, hook_name="pre-push")
         create_tmp_branch(tmp_git_repo, "feat/test")
         create_tmp_commit(tmp_git_repo, "new feature")
 

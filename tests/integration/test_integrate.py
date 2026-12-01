@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING
 
+import pytest
 from typer.testing import CliRunner
 
 from gx.cli import app
@@ -18,6 +19,7 @@ from tests.conftest import (
     create_tmp_divergence,
     delete_tmp_remote_branch,
     detach_tmp_head,
+    install_tmp_rejecting_hook,
     make_tmp_dirty,
     push_tmp_branch,
 )
@@ -82,6 +84,31 @@ class TestIntegrateIntegration:
         # Then it succeeds and a merge commit exists
         assert result.exit_code == 0
         assert _merge_commit_count(tmp_git_repo) >= 1
+
+    @pytest.mark.parametrize(
+        ("strategy_flag", "hook_name"),
+        [("--rebase", "pre-rebase"), ("--merge", "pre-merge-commit")],
+    )
+    def test_integrate_no_verify_skips_hook(
+        self, tmp_git_repo: Path, strategy_flag: str, hook_name: str
+    ) -> None:
+        """Verify --no-verify integrates past a hook that would reject the rebase or merge."""
+        # Given a feature branch diverged from main and a hook that rejects the operation
+        create_tmp_branch(tmp_git_repo, "feature")
+        create_tmp_divergence(tmp_git_repo, "feature")
+        install_tmp_rejecting_hook(repo=tmp_git_repo, hook_name=hook_name)
+        blocked = runner.invoke(app, ["integrate", strategy_flag, "main"])
+        assert blocked.exit_code == 1
+        assert "hook" in blocked.output.lower()
+        # Abort the merge a hook leaves in progress; a no-op after a refused rebase
+        _run_git("reset", "--merge", cwd=tmp_git_repo)
+
+        # When
+        result = runner.invoke(app, ["integrate", strategy_flag, "--no-verify", "main"])
+
+        # Then main's commits are now in the feature branch
+        assert result.exit_code == 0
+        assert git("merge-base", "--is-ancestor", "main", "HEAD").ok
 
     def test_integrate_ff_only_on_diverged_errors(self, tmp_git_repo: Path) -> None:
         """Verify --ff-only fails cleanly when the branch has diverged."""

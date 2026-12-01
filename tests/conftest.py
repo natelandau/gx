@@ -223,6 +223,18 @@ def create_tmp_stash(repo: Path, branch: str | None = None) -> None:
     _run_git("stash", "--include-untracked", cwd=repo)
 
 
+def install_tmp_rejecting_hook(repo: Path, hook_name: str) -> None:
+    """Install a git hook that always fails, so a test can prove gx skips or honors it."""
+    # Outside the working tree, so the hooks never show as untracked files
+    hooks = repo.parent / "hooks"
+    hooks.mkdir(exist_ok=True)
+    hook = hooks / hook_name
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    # A local hooksPath overrides any global one on the developer's machine
+    _run_git("config", "core.hooksPath", str(hooks), cwd=repo)
+
+
 def detach_tmp_head(repo: Path) -> None:
     """Detach HEAD at the current commit."""
     _run_git("checkout", "--detach", "HEAD", cwd=repo)

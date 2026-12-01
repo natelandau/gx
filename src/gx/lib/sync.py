@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 from enum import Enum
+from typing import TYPE_CHECKING, NoReturn
 
 import typer
 from nclutils import pp
@@ -25,6 +26,9 @@ from gx.lib.config import config
 from gx.lib.display import commit_text
 from gx.lib.git import get_dry_run, git
 from gx.lib.workspace import rollback
+
+if TYPE_CHECKING:
+    from nclutils.sh import CompletedCommand
 
 
 class SyncState(Enum):
@@ -136,6 +140,68 @@ def report_conflict(operation: str) -> None:
     )
 
 
+def has_unmerged_paths() -> bool:
+    """Return True if the index holds conflicted paths, telling a conflict apart from a stopped operation."""
+    result = git("ls-files", "--unmerged")
+    return result.ok and bool(result.stdout)
+
+
+def report_hook_stop(operation: str, stderr: str) -> None:
+    """Explain that a git hook stopped a rebase or merge, and how to get past it.
+
+    Args:
+        operation: Either "rebase" or "merge".
+        stderr: The git command's error output, which carries the hook's own message.
+    """
+    pp.error(
+        f"A git hook stopped the {operation}",
+        details=[
+            *stderr.splitlines(),
+            f"Abort with 'git {operation} --abort', fix what the hook reported, and try again",
+            "Or abort, then re-run with --no-verify to skip the hook",
+        ],
+    )
+
+
+def exit_on_reconcile_failure(
+    operation: str, result: CompletedCommand, *, failure_message: str, stashed: bool
+) -> NoReturn:
+    """Explain a failed rebase or merge and exit, leaving a stopped operation for the user to finish.
+
+    A stash is never popped while the operation is in progress (git would refuse);
+    instead the user is warned the stash is still there so they can pop it themselves.
+
+    Args:
+        operation: Either "rebase" or "merge".
+        result: The failed git command.
+        failure_message: The error to show when git did not leave the operation in progress.
+        stashed: Whether local changes were stashed, used for rollback.
+
+    Raises:
+        typer.Exit: Always.
+    """
+    if not (is_rebase_in_progress() or is_merge_in_progress()):
+        pp.error(f"{failure_message}: {result.stderr}")
+        rollback(stashed=stashed)
+
+    # Only a pre-merge-commit or commit-msg hook leaves an operation in progress without a
+    # conflict; no hook stops a rebase midway. rerere.autoUpdate can stage every conflicted
+    # path, so the CONFLICT lines git prints are checked as well as the index.
+    stopped_by_hook = (
+        operation == "merge" and "CONFLICT" not in result.stdout and not has_unmerged_paths()
+    )
+    if stopped_by_hook:
+        report_hook_stop(operation=operation, stderr=result.stderr)
+    else:
+        report_conflict(operation)
+    if stashed:
+        pp.warning(
+            "Your local changes remain stashed. "
+            f"Run 'git stash pop' after you finish or abort the {operation}."
+        )
+    rollback(stashed=False)
+
+
 def fast_forward(target_ref: str, *, stashed: bool = False) -> None:
     """Fast-forward the current branch to target_ref.
 
@@ -150,38 +216,34 @@ def fast_forward(target_ref: str, *, stashed: bool = False) -> None:
             rollback(stashed=stashed)
 
 
-def execute_reconcile(strategy: Strategy, target_ref: str, *, stashed: bool = False) -> None:
+def execute_reconcile(
+    strategy: Strategy, target_ref: str, *, stashed: bool = False, no_verify: bool = False
+) -> None:
     """Run a rebase or merge, reporting conflicts and rolling back if needed.
 
-    On conflict, the operation is left in progress so the user can resolve
-    it. A stash is never popped mid-conflict (git would refuse); instead the
-    user is warned the stash is still there so they can pop it themselves
-    once the conflict is resolved.
+    On a conflict or a hook stop, the operation is left in progress so the user can finish or abort it.
 
     Args:
         strategy: Strategy.REBASE or Strategy.MERGE.
         target_ref: The ref to integrate in.
         stashed: Whether local changes were stashed, used for rollback.
+        no_verify: Whether to skip the pre-rebase, pre-merge-commit, and commit-msg hooks.
     """
+    verify_args = ["--no-verify"] if no_verify else []
     if strategy is Strategy.REBASE:
-        operation, args = "rebase", ("rebase", target_ref)
+        operation, args = "rebase", ["rebase", *verify_args, target_ref]
     else:
-        operation, args = "merge", ("merge", "--no-edit", target_ref)
+        operation, args = "merge", ["merge", "--no-edit", *verify_args, target_ref]
 
     with pp.step(f"{operation.capitalize()} onto {target_ref}"):
         result = git(*args)
         if not result.ok:
-            if is_rebase_in_progress() or is_merge_in_progress():
-                report_conflict(operation)
-                if stashed:
-                    pp.warning(
-                        "Your local changes remain stashed. "
-                        "Run 'git stash pop' after resolving the conflict."
-                    )
-                rollback(stashed=False)
-            else:
-                pp.error(f"Failed to {operation} onto {target_ref}: {result.stderr}")
-                rollback(stashed=stashed)
+            exit_on_reconcile_failure(
+                operation=operation,
+                result=result,
+                failure_message=f"Failed to {operation} onto {target_ref}",
+                stashed=stashed,
+            )
 
 
 def ensure_one_strategy_flag(*, rebase: bool, merge: bool, ff_only: bool) -> None:
@@ -281,6 +343,7 @@ def reconcile_divergence(  # noqa: PLR0913
     merge: bool,
     ff_only: bool,
     stashed: bool = False,
+    no_verify: bool = False,
 ) -> None:
     """Guide a diverged branch to reconciliation via the resolved strategy.
 
@@ -296,6 +359,7 @@ def reconcile_divergence(  # noqa: PLR0913
         merge: The --merge flag.
         ff_only: The --ff-only flag.
         stashed: Whether local changes were stashed, used for rollback.
+        no_verify: Whether to skip the pre-rebase, pre-merge-commit, and commit-msg hooks.
 
     Raises:
         typer.Exit: On an impossible ff-only reconcile.
@@ -312,7 +376,7 @@ def reconcile_divergence(  # noqa: PLR0913
         pp.error(f"Cannot fast-forward: '{current}' has diverged from {target_ref}.")
         rollback(stashed=stashed)
 
-    execute_reconcile(strategy, target_ref, stashed=stashed)
+    execute_reconcile(strategy, target_ref, stashed=stashed, no_verify=no_verify)
 
 
 def validate_branch(branch: str | None = None) -> tuple[str, str, str]:
@@ -378,17 +442,12 @@ def pull_with_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
     with pp.step(f"Pull with rebase from {upstream_ref}"):
         result = git("pull", "--rebase", remote, remote_branch)
         if not result.ok:
-            if is_rebase_in_progress():
-                report_conflict("rebase")
-                if stashed:
-                    pp.warning(
-                        "Your local changes remain stashed. "
-                        "Run 'git stash pop' after resolving the conflict."
-                    )
-                rollback(stashed=False)
-            else:
-                pp.error(f"Failed to pull from {upstream_ref}")
-                rollback(stashed=stashed)
+            exit_on_reconcile_failure(
+                operation="rebase",
+                result=result,
+                failure_message=f"Failed to pull from {upstream_ref}",
+                stashed=stashed,
+            )
 
 
 def fetch_and_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
