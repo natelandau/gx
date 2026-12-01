@@ -79,7 +79,7 @@ def ruff(ctx: Context) -> None:
 
 @duty
 def format(ctx: Context) -> None:  # noqa: A001
-    """Format the code with ruff."""
+    """Check the code formatting with ruff."""
     ctx.run(
         ["ruff", "format", "--check", "--config", "pyproject.toml", *FORMAT_LIST],
         title=pyprefix("code formatting"),
