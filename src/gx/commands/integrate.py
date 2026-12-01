@@ -8,6 +8,7 @@ from nclutils.git import ahead_behind, current_branch, is_dirty, tracking_branch
 
 from gx.lib.branch import remote_for_ref, upstream_ref_name
 from gx.lib.git import check_git_repo, git, raise_on_error, set_dry_run
+from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import (
     DRY_RUN_OPTION,
     FF_ONLY_OPTION,
@@ -86,7 +87,7 @@ def integrate(
       gx int main -n            Preview integrating main
     """
     if verbose:
-        pp.configure(verbosity=verbose)
+        set_verbosity(verbose)
     if dry_run:
         set_dry_run(enabled=True)
     check_git_repo()

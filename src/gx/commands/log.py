@@ -8,6 +8,7 @@ from nclutils import pp
 from gx.lib.git import check_git_repo, set_dry_run
 from gx.lib.log_graph import LogGraph
 from gx.lib.log_panel import LogPanel
+from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import DRY_RUN_OPTION, VERBOSE_OPTION
 
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
@@ -85,7 +86,7 @@ def log(
       gx log --graph --full Show graph without folding commits
     """
     if verbose:
-        pp.configure(verbosity=verbose)
+        set_verbosity(verbose)
     if dry_run:
         set_dry_run(enabled=True)
     check_git_repo()

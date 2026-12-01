@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 from typing import TYPE_CHECKING
 
+import pytest
 from typer.testing import CliRunner
 
 from gx.cli import app
@@ -43,10 +44,11 @@ class TestInfoCommand:
         assert result.exit_code == 0
         assert "Recent Commits" in result.output
 
-    def test_default_command_runs_info(self, tmp_git_repo: Path):
-        """Verify bare gx runs info instead of status."""
-        result = runner.invoke(app, [])
-        assert result.exit_code == 0
+    @pytest.mark.parametrize("args", [[], ["-v"], ["info", "-v"]])
+    def test_dashboard_entry_points(self, tmp_git_repo: Path, args: list[str]):
+        """Verify bare gx and the -v flag at either level all show the dashboard."""
+        result = runner.invoke(app, args)
+        assert result.exit_code == 0, result.output
         assert "Repository" in result.output
 
     def test_status_still_works(self, tmp_git_repo: Path):

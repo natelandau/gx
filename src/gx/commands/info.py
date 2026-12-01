@@ -14,6 +14,8 @@ from gx.lib.display import render_branch_panel, render_working_tree_panel
 from gx.lib.git import check_git_repo, git, repo_root
 from gx.lib.info_panels import GitHubPanel, RepoPanel, StashPanel, WorktreePanel
 from gx.lib.log_panel import LogPanel
+from gx.lib.nclutils_logging import set_verbosity
+from gx.lib.options import VERBOSE_OPTION
 from gx.lib.status_panel import _info_text
 
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
@@ -75,9 +77,7 @@ def _compose_dashboard(
 
 
 @app.callback(invoke_without_command=True)
-def info(
-    ctx: typer.Context,  # noqa: ARG001
-) -> None:
+def info(verbose: int = VERBOSE_OPTION) -> None:
     """Show a rich dashboard for the current repository.
 
     Displays repository metadata, branch status, working tree state,
@@ -89,6 +89,13 @@ def info(
       gx info -v             Dashboard with debug output
       gx                     Same as gx info (default command)
     """
+    if verbose:
+        set_verbosity(verbose)
+    show_dashboard()
+
+
+def show_dashboard() -> None:
+    """Print the repository dashboard, shared by `gx info` and a bare `gx`."""
     check_git_repo()
 
     root = repo_root()

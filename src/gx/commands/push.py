@@ -13,6 +13,7 @@ from gx.lib.branch import default_branch
 from gx.lib.config import config
 from gx.lib.display import commit_text
 from gx.lib.git import check_git_repo, get_dry_run, git, set_dry_run
+from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import DRY_RUN_OPTION, VERBOSE_OPTION
 
 if TYPE_CHECKING:
@@ -246,7 +247,7 @@ def push(
       gx push -n           Preview what would be pushed
     """
     if verbose:
-        pp.configure(verbosity=verbose)
+        set_verbosity(verbose)
     if dry_run:
         set_dry_run(enabled=True)
     check_git_repo()
