@@ -969,6 +969,24 @@ class TestWindowCap:
         git.assert_not_called()
 
 
+class TestUnrelatedRefs:
+    """Refs whose history never meets the window's stop commit."""
+
+    def test_stash_and_notes_stay_hidden(self, mocker) -> None:
+        """A stash or notes ref on an unrelated history is not drawn as one."""
+
+        # Given an orphan root reached by a branch, a stash, and a notes ref
+        def fake(*args: str, **_: object) -> CompletedCommand:
+            if args[0] == "rev-list":
+                return _git_result(_sha("r"))
+            return _git_result("refs/heads/pages\nrefs/stash\nrefs/notes/commits")
+
+        mocker.patch("gx.lib.log_graph.git", side_effect=fake)
+
+        # When / Then
+        assert LogGraph._unrelated_refs(_sha("s")) == ["refs/heads/pages"]
+
+
 class TestTrunk:
     """The in-memory first-parent walk from the default branch tip."""
 
@@ -995,7 +1013,7 @@ class TestTrunk:
         def fake(*args: str, **_: object) -> CompletedCommand:
             if args[0] == "remote":
                 return _git_result("origin")
-            if args[-1] == "origin/main^{commit}":
+            if args[-1] == "refs/remotes/origin/main^{commit}":
                 return _git_result(_sha("b"))
             return _git_result("", ok=False)
 

@@ -82,6 +82,33 @@ class TestLogIntegration:
         assert "commit 3" in result.output
         assert "commit 2" in result.output
 
+    @pytest.mark.parametrize("args", [["log", "-c", "0"], ["log", "-g", "-c", "-1"]])
+    def test_log_rejects_count_below_one(self, tmp_git_repo, args):
+        """Verify a count below one is a usage error, not an unlimited log."""
+        # When
+        result = runner.invoke(app, args)
+        # Then
+        assert result.exit_code == 2
+
+    def test_log_graph_fork_point_ignores_tag_named_like_branch(self, tmp_git_repo, monkeypatch):
+        """Verify a tag sharing a branch's name does not move that branch's fork point."""
+        # Given an old tag named "feature" and a feature branch forking much later
+        for i in range(6):
+            create_tmp_commit(tmp_git_repo, f"base {i}")
+        _run_git("tag", "feature", "HEAD~5", cwd=tmp_git_repo)
+        worktree = create_tmp_worktree(tmp_git_repo, "feature")
+        create_tmp_commit(worktree, "feature work")
+        for i in range(6):
+            create_tmp_commit(tmp_git_repo, f"main {i}")
+        # When
+        monkeypatch.setattr("gx.commands.log.DEFAULT_COUNT", 3)
+        result = runner.invoke(app, ["log", "--graph", "--full"])
+        # Then the window reaches just below the real fork at "base 5"
+        assert result.exit_code == 0
+        assert "feature work" in result.output
+        assert "base 4" in result.output
+        assert "base 1" not in result.output
+
     def test_log_full(self, tmp_git_repo):
         """Verify --full flag exits 0."""
         # When
@@ -228,8 +255,11 @@ class TestLogIntegration:
         assert result.exit_code == 0
         assert "second" in result.output
 
-    def test_log_graph_bounds_older_unrelated_history(self, tmp_git_repo, monkeypatch):
-        """Verify an older orphan history does not show in full in the fork window."""
+    @pytest.mark.parametrize("head_on_orphan", [False, True])
+    def test_log_graph_bounds_older_unrelated_history(
+        self, tmp_git_repo, monkeypatch, head_on_orphan
+    ):
+        """Verify an older orphan history does not show in full, even when checked out."""
         # Given an orphan branch older than a feature branch that forks far back
         home = _run_git("branch", "--show-current", cwd=tmp_git_repo).stdout.strip()
         _run_git("checkout", "--orphan", "pages", cwd=tmp_git_repo)
@@ -245,6 +275,8 @@ class TestLogIntegration:
         create_tmp_commit(worktree, "feature work")
         for i in range(20):
             create_tmp_commit(tmp_git_repo, f"main {i}")
+        if head_on_orphan:
+            _run_git("checkout", "-f", "pages", cwd=tmp_git_repo)
         # When
         monkeypatch.setattr("gx.commands.log.DEFAULT_COUNT", 3)
         result = runner.invoke(app, ["log", "--graph", "--full"])
