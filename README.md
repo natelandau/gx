@@ -1,256 +1,335 @@
 # gx
 
-A CLI wrapper around git that adds sensible defaults, safety guards, and summaries to the workflows you run every day.
+gx is a command-line tool that runs the git workflows you use every day with safe defaults. One command creates a feature branch, pushes it, pulls with your uncommitted changes kept, or cleans up after a merge. gx shows what it did, asks before risky actions, and can preview each change before it runs.
 
 ## Features
 
-- Auto-numbered feature branches with optional worktree isolation
-- Push with dirty-tree warnings and a confirmation prompt before touching the default branch
-- Pull with automatic stash/unstash and rebase, with guided rebase-or-merge reconciliation on divergence
-- Batch cleanup of merged, gone, and empty branches
-- Color-coded commit log across all branches with inline branch and tag badges
-- Repository dashboard with metadata, branches, GitHub info, and recent commits
-- Dry-run mode (`-n`) on every mutating command
+- Create numbered feature branches, in the current folder or in a separate worktree.
+- Push with a warning about uncommitted files and a prompt before a push to the default branch.
+- Pull with automatic stash and rebase. If your branch and its upstream both have new commits, gx shows both sides and asks how to combine them.
+- Delete merged, gone, and empty branches and their worktrees in one step.
+- Show a colored commit log of all branches, with an optional branch graph.
+- Show a dashboard of the repository, its branches, its working tree, and its GitHub status.
+- Preview any command that changes your repository with `-n` (dry run).
 
-## Installation
+## Requirements
 
-gx requires Python 3.13 or higher.
+- Python 3.13 or later.
+- git, on your `PATH`.
+- Optional: the [GitHub CLI](https://cli.github.com) (`gh`). If `gh` is installed, `gx info` shows a GitHub panel and `gx done` uses the pull request state to confirm a merge.
+- Optional: a [Nerd Font](https://www.nerdfonts.com) in your terminal, for host icons on remote branches. See [Icons](#icons).
+
+## Install
+
+Install gx with uv, pipx, or pip:
 
 ```sh
-# install via uv
 uv tool install git-gx
-
-# or install via pip
+pipx install git-gx
 pip install git-gx
 ```
 
-## Quick Start
+To install tab completion for your shell, run `gx --install-completion` and then open a new shell.
+
+## Quick start
+
+This example shows the full life of a feature branch:
 
 ```sh
-gx feat                  # create feat/1 from main
-# ... make changes, commit ...
-gx push                  # push to origin with tracking
-# ... PR merged ...
-gx done                  # checkout main, pull, delete feat/1
+gx feat          # create feat/1 from the newest main and switch to it
+# ...edit files and commit...
+gx push          # push feat/1 to origin and set it to track origin/feat/1
+# ...open a pull request; it merges...
+gx done          # switch to main, pull, and delete feat/1
 ```
+
+Run `gx` with no command inside a repository to see the dashboard.
 
 ## Commands
 
-Every command supports `-h` for help. The mutating commands (`feat`, `push`, `pull`, `integrate`, `clean`, `done`) and `log` also support `-v`/`-vv` for verbosity and `-n` for dry-run.
+| Command        | What it does                                                  |
+| -------------- | ------------------------------------------------------------- |
+| `gx info`      | Show a dashboard of the repository. `gx` alone does the same. |
+| `gx status`    | Show uncommitted changes and a table of active branches.      |
+| `gx log`       | Show a colored commit log of all branches.                    |
+| `gx feat`      | Create a feature branch from the newest default branch.       |
+| `gx push`      | Push the current branch and set its upstream.                 |
+| `gx pull`      | Fetch and rebase the current branch, with your changes kept.  |
+| `gx integrate` | Bring another branch into the current branch.                 |
+| `gx clean`     | Delete branches and worktrees that you do not need.           |
+| `gx done`      | Clean up after your pull request merges.                      |
 
-### `gx info`
+Every command accepts `-h` for help. The commands that change the repository (`feat`, `push`, `pull`, `integrate`, `clean`, `done`) accept `-n` to preview the change without running it. See [Options](#options) for the options that apply to all commands.
 
-Show a dashboard with panels for repository metadata, branches, working tree state, and recent commits. Running `gx` with no arguments inside a repo shows this dashboard.
+### gx info
 
-When the `gh` CLI is installed and the remote is on GitHub, an additional panel shows the repo description, visibility, stars, and open PR/issue counts. Stash and worktree panels appear only when there's something to show. The worktree panel also notes worktrees whose folder was deleted and tells you to run `git worktree prune`.
-
-In a brand-new repo with no commits yet, `gx info` (and `gx status`) show the repository metadata and a "No commits yet" placeholder instead of the branch and commit panels.
-
-```sh
-gx info                  # full dashboard
-gx                       # same as gx info
-```
-
-### `gx status`
-
-Two-panel view: a color-coded file tree of uncommitted changes and a table of active branches with ahead/behind counts, file metrics, and stash counts.
-
-```sh
-gx status                # both panels
-gx status -F             # file tree only
-gx status -b             # branch table only
-gx status -a             # include inactive branches
-```
-
-### `gx log`
-
-Color-coded commit log inside a panel. Includes commits from all branches, with inline badges marking branch tips and tags. Commits ahead of your current branch render dim so you can see where you are relative to other branches.
+`gx info` shows panels for the repository, its branches, the working tree, and the recent commits. If you run `gx` with no command inside a repository, gx shows this dashboard.
 
 ```sh
-gx log                    # last 15 commits
-gx log -c 30              # last 30 commits
-gx log --full             # include commit bodies
-gx log --graph            # branch graph of all branches, long runs folded
-gx log --graph --full     # branch graph with every commit
-gx log --graph -c 20      # newest 20 commits, none folded
+gx info
+gx
 ```
 
-The graph reaches back past the point where each local branch leaves the default branch, so you can see which commit every branch and worktree starts from. Long runs of commits with no branch or tag fold into one line that names the branch they belong to, such as `… N more commits on main`. Pass `-c` to show only the newest commits, up to that number, even when that hides where older branches fork. With `-c`, every commit shows and nothing folds. Each branch except the default branch gets its own color. A legend under the graph names the branches and marks the branch you have checked out. On a narrow terminal, the legend ends with `+N more`. Commits that your checkout does not contain are dim, and subjects on your current branch are bold. The branch you have checked out shows as `[name]`, other local branches as `(name)`, and tags as `◆ name`. A detached HEAD shows as `[HEAD]`. Other remote branches show dim, such as `origin/x`. `↑2` and `↓1` show how far a branch is ahead of or behind its upstream, and `⇅` means it matches its remote branch. A `↑` after a SHA marks a commit you have not pushed. With the ASCII style, the marker is `+`. The legend marks branches with no remote upstream as `local`. A branch checked out in another worktree shows `⌂` and the folder name of that worktree. With the ASCII style, the mark is `wt:` and the folder name, such as `wt:gx-fix`. When `nerd_font` is on, a folder glyph replaces `⌂`. Uncommitted changes appear as a `◌ uncommitted: ...` line above the newest commit of the branch. With the ASCII style, the line starts with `o`. Merged branches and branches with a deleted upstream carry a dim `merged` or `gone` mark. A line under the legend counts the merged and gone branches that `gx clean` removes. The count leaves out empty branches, and branches in worktrees with uncommitted changes, because `gx clean` skips those unless you use `--force`.
+The dashboard adds these panels when they apply:
 
-### `gx feat`
+- GitHub: if `gh` is installed and the remote is on github.com, this panel shows the description, visibility, stars, and the number of open pull requests and issues.
+- Stashes: if you have stashed changes.
+- Worktrees: if the repository has more than one worktree. If a worktree folder was deleted, the panel tells you to run `git worktree prune`.
 
-Create a feature branch from the latest default branch. Without a name, branches are auto-numbered (`feat/1`, `feat/2`, ...), filling gaps in the sequence. The `feat/` prefix is configurable.
+In a repository with no commits, the dashboard shows the repository panel and "No commits yet".
+
+### gx status
+
+`gx status` shows a colored file tree of your uncommitted changes and a table of active branches. The table shows the commits ahead of and behind each upstream, the changed files, and the stashes for each branch.
 
 ```sh
-gx feat                  # create feat/1 (or next available)
-gx feat login            # create feat/login
-gx feat -w               # create in a worktree at .worktrees/feat/1
-gx feat -w ui            # create worktree at .worktrees/feat/ui
-gx feat -L               # branch from local default (no fetch)
+gx status        # file tree and branch table
+gx status -F     # file tree only
+gx status -b     # branch table only
+gx status -a     # include inactive branches in the table
 ```
 
-By default, `gx feat` fetches the default branch from origin first so the new branch starts at the latest remote tip. Pass `-L` (`--local`) to branch from your local default instead, which keeps any unpushed commits.
+### gx log
 
-`gx feat` requires at least one commit. In a brand-new repo with no commits yet, make an initial commit before creating a feature branch.
-
-Worktree mode (`-w`) lets you work on multiple branches simultaneously without stashing. When the worktree directory is inside the repo, it must be listed in `.gitignore`.
-
-### `gx push`
-
-Push the current branch to its remote tracking branch, or to `origin/<branch>` on first push. Tracking is set up automatically.
+`gx log` shows recent commits from all branches in a panel. Badges mark branch tips and tags. Commits that come after your checked-out commit are dim.
 
 ```sh
-gx push                  # push current branch
-gx push -f               # force push with --force-with-lease
-gx push -t               # push commits and all tags
-gx push --no-verify      # push without running the pre-push hook
+gx log                   # the newest 15 commits
+gx log -c 30             # the newest 30 commits
+gx log --full            # include commit bodies
+gx log --graph           # branch graph, with long runs of commits folded
+gx log --graph --full    # branch graph with every commit
+gx log --graph -c 20     # the newest 20 commits, with no folding
 ```
 
-Safety guards:
+The graph goes back far enough to show where each local branch starts from the default branch. A long run of commits with no branch or tag folds into one line, for example `… 12 more commits on main`. If you give `-c`, the graph shows exactly that number of commits and folds nothing. Each branch except the default branch gets its own color, and a legend under the graph names them.
 
-- Warns about uncommitted or untracked files that won't be included in the push
-- Prompts for confirmation before pushing directly to the default branch
-- Force-pushing uses `--force-with-lease` rather than `--force`, which protects against overwriting work on the remote that you haven't seen
+The graph uses these marks:
 
-### `gx pull`
+| Mark                    | Meaning                                                             |
+| ----------------------- | ------------------------------------------------------------------- |
+| `[name]`                | The branch you have checked out. A detached HEAD shows as `[HEAD]`. |
+| `(name)`                | Another local branch.                                               |
+| `origin/name` (dim)     | A remote branch.                                                    |
+| `◆ name`                | A tag.                                                              |
+| `↑2` `↓1`               | The branch is 2 commits ahead of and 1 commit behind its upstream.  |
+| `⇅`                     | The branch matches its upstream.                                    |
+| `↑` after a commit hash | A commit that you have not pushed. The ASCII style uses `+`.        |
+| `⌂ folder`              | The branch is checked out in another worktree. ASCII: `wt:folder`.  |
+| `◌ uncommitted: ...`    | Uncommitted changes in that branch. ASCII: `o`.                     |
+| `merged`, `gone` (dim)  | The branch is merged, or its upstream was deleted.                  |
+| `local` (in the legend) | The branch has no upstream.                                         |
 
-Fetch and rebase the current branch onto its upstream. Handles uncommitted changes automatically. If the branch has diverged from its upstream, gx guides you through reconciling it instead of failing the rebase.
+Commits that your checkout does not contain are dim, and the subjects of commits on your current branch are bold. If `gx clean` can delete branches, a line under the legend says how many. That count leaves out empty branches and branches in worktrees with uncommitted changes, because `gx clean` skips those by default.
+
+### gx feat
+
+`gx feat` creates a branch from the newest default branch and switches to it. Without a name, gx numbers the branches `feat/1`, `feat/2`, and so on, and uses the lowest free number. You can change the `feat/` prefix in the [configuration](#configuration).
 
 ```sh
-gx pull                  # pull and rebase
-gx pull --rebase         # reconcile a diverged branch by rebasing
-gx pull --merge          # reconcile a diverged branch with a merge commit
-gx pull --ff-only        # only fast-forward; fail if the branch has diverged
-gx pull -v               # pull with debug output
+gx feat          # create feat/1, or the next free number
+gx feat login    # create feat/login
+gx feat -w       # create feat/1 in a worktree at .worktrees/feat/1
+gx feat -w ui    # create feat/ui in a worktree at .worktrees/feat/ui
+gx feat -L       # branch from your local default branch, with no fetch
 ```
 
-The full sequence:
+gx fetches the default branch from the remote first, so the branch starts at the newest remote commit. Use `-L` to start from your local default branch instead, for example to include commits that you did not push.
 
-1. Stash uncommitted changes (including untracked files)
-2. Fetch from the remote
-3. Rebase onto the upstream branch, or reconcile a divergence
-4. Update submodules if `.gitmodules` is present
-5. Restore the stash
-6. Print a summary of new commits
+With `-w`, gx creates the branch in its own worktree, so you can work on two branches at the same time without a stash. If the worktree folder is inside the repository, it must be in `.gitignore`. If it is not, gx stops with an error.
 
-If the branch has only diverged (both ahead of and behind its upstream), gx shows the commits unique to each side and asks whether to reconcile by rebase or merge, unless `--rebase`, `--merge`, `--ff-only`, or the `integrate.strategy` config setting already decides it. If a rebase or merge conflict occurs, gx leaves the operation in progress and prints resolution steps; any changes it stashed are left in the stash for you to restore with `git stash pop` after you resolve the conflict.
+The repository must have at least one commit before you can use `gx feat`.
 
-### `gx integrate` (alias: `gx int`)
+### gx push
 
-Reconcile the current branch with another ref, choosing between rebase and merge when they've diverged. Unlike `gx pull`, it doesn't touch your upstream or stash: it refuses to run on a dirty working tree instead.
+`gx push` pushes the current branch to its upstream. On the first push, gx pushes to `origin/BRANCH` and sets it as the upstream.
 
 ```sh
-gx integrate              # reconcile with the upstream
-gx integrate main         # bring main into the current branch
-gx integrate main --merge # merge main in without prompting
-gx int main -n            # preview integrating main
+gx push              # push the current branch
+gx push -f           # force push with --force-with-lease
+gx push -t           # push the commits and all local tags
+gx push --no-verify  # push without the pre-push hook
 ```
 
-The current branch always receives the changes. With no argument, gx integrates against the upstream tracking branch; given a ref (a local branch like `main` or a remote-qualified ref like `origin/main`), gx fetches it if it names a known remote and brings its commits into the current branch.
+Before it pushes, gx:
 
-Depending on how the branch relates to the target:
+- Warns you about uncommitted and untracked files, because the push does not include them.
+- Asks you to confirm a push to the default branch. `-f` skips this question.
 
-- **Already up to date**: nothing to do.
-- **Fast-forward** (only behind): gx fast-forwards automatically.
-- **Diverged** (both ahead and behind): gx previews the commits unique to each side, then reconciles by rebase or merge. Pass `--rebase`, `--merge`, or `--ff-only` to skip the prompt, or set `integrate.strategy` in your config. `--ff-only` fails cleanly if the branch has actually diverged.
+`-f` uses `git push --force-with-lease`, not `--force`. The push fails if the remote branch has commits that you have not fetched, so you cannot overwrite work that you have not seen.
 
-`gx integrate` refuses to run against a dirty working tree. Commit or stash your changes first.
+### gx pull
 
-### `gx clean`
-
-Remove branches and worktrees that are no longer needed. Fetches with `--prune` first, then finds branches that are:
-
-- **merged** into the default branch
-- **gone** (upstream tracking branch deleted on the remote)
-- **empty** (zero commits ahead of the default branch)
+`gx pull` fetches the upstream and rebases the current branch onto it. Your uncommitted changes are kept.
 
 ```sh
-gx clean                 # interactive cleanup
-gx clean -y              # skip confirmation prompt
-gx clean -f              # include dirty worktrees
-gx clean -n              # preview what would be removed
+gx pull              # fetch and rebase
+gx pull --rebase     # if the branch diverged, rebase without a prompt
+gx pull --merge      # if the branch diverged, merge without a prompt
+gx pull --ff-only    # fast-forward only, and fail if the branch diverged
 ```
 
-The current branch, the default branch, and any branches in the protected list (default: `main`, `master`, `develop`) are never touched. Worktrees with uncommitted changes are skipped unless you pass `--force`. Locked worktrees, and branches that a worktree has checked out, are skipped. `gx clean` also prunes registrations of worktrees whose folders were deleted by hand.
+gx does these steps:
 
-### `gx done`
+1. Stash your uncommitted changes, including untracked files.
+2. Fetch from the remote.
+3. Rebase onto the upstream, or combine the two sides if the branch diverged.
+4. Update the submodules, if the repository has a `.gitmodules` file.
+5. Restore your stashed changes.
+6. Show a summary of the new commits.
 
-Post-merge cleanup. Switches back to the default branch, pulls the latest changes, and deletes the feature branch you were on.
+A branch has diverged when it and its upstream both have commits that the other does not have. In this case, gx shows the commits on each side and asks whether to rebase or merge. `--rebase`, `--merge`, `--ff-only`, or the `integrate.strategy` setting answers the question in advance.
+
+If a rebase or merge has a conflict, gx stops with the operation in progress and shows how to continue. Your changes stay in the stash. After you resolve the conflict, run `git stash pop` to restore them.
+
+### gx integrate
+
+`gx integrate` brings the commits of another branch into the current branch. The short form is `gx int`.
 
 ```sh
-gx done                  # clean up after a merged PR
-gx done -f               # skip the merge-verification check
-gx done -n               # preview what would happen
+gx integrate               # bring in the upstream
+gx integrate main          # bring main into the current branch
+gx integrate main --merge  # merge main in, with no prompt
+gx int main -n             # preview the result
 ```
 
-Before deleting, gx verifies the branch was actually merged by checking, in order: a `MERGED` PR state from `gh`, an upstream tracking branch that has been deleted on the remote, or a traditional merge commit. If none of those confirm the merge, you're prompted before deletion. Pass `-f` to skip the check.
+With no argument, gx uses the upstream of the current branch. You can give a local branch such as `main` or a remote branch such as `origin/main`. If the branch is on a remote, gx fetches it first.
 
-If you ran `gx done` from a worktree, the worktree is removed first and gx prints a `cd` command for switching back to the main working directory.
+The result depends on how the two branches relate:
 
-## Global Options
+- If the current branch already has all the commits, gx does nothing.
+- If the current branch is only behind, gx fast-forwards it.
+- If the branches diverged, gx shows the commits on each side and then rebases or merges. To skip the prompt, use `--rebase`, `--merge`, or `--ff-only`, or set `integrate.strategy`. `--ff-only` fails if the branches diverged.
 
-| Flag               | Description                                 |
-| ------------------ | ------------------------------------------- |
-| `-v`               | Debug output (shows git commands)           |
-| `-vv`              | Trace output (shows git stdout/stderr)      |
-| `-n` / `--dry-run` | Preview changes without executing mutations |
-| `-h` / `--help`    | Show help for any command                   |
-| `-V` / `--version` | Print the gx version and exit               |
+Unlike `gx pull`, `gx integrate` does not stash. If you have uncommitted changes, gx stops. Commit or stash them first.
+
+### gx clean
+
+`gx clean` deletes branches and worktrees that you do not need. gx fetches with `--prune` first, and then finds branches that are:
+
+- Merged into the default branch.
+- Gone: the upstream branch was deleted on the remote.
+- Empty: the branch has no commits that are not on the default branch.
+
+A merged or empty branch counts only if it has an upstream, so `gx clean` does not delete local work that you never pushed.
+
+```sh
+gx clean         # show the branches and ask before deleting
+gx clean -y      # delete with no prompt
+gx clean -f      # include worktrees with uncommitted changes
+gx clean -n      # show what gx will delete
+```
+
+`gx clean` never deletes the current branch, the default branch, or a protected branch (by default `main`, `master`, and `develop`). It skips locked worktrees, and branches that another worktree has checked out. It skips worktrees with uncommitted changes unless you use `-f`. It also removes the git records of worktrees whose folders you deleted by hand.
+
+### gx done
+
+Run `gx done` after your pull request merges. gx switches to the default branch, pulls it, and deletes the branch you were on.
+
+```sh
+gx done          # clean up after a merged pull request
+gx done -f       # delete the branch without the merge check
+gx done -n       # preview the steps
+```
+
+Before it deletes the branch, gx makes sure that the branch merged:
+
+- If `gh` reports the pull request as merged, the branch merged.
+- If `gh` has no pull request for the branch, or is not installed, gx fetches. The branch merged if its upstream was deleted on the remote, or if git reports it as merged into the default branch.
+
+If gx cannot find a merge, it asks you before it deletes the branch. This includes a pull request that `gh` reports as open or closed. `-f` skips the merge check.
+
+If you run `gx done` from a worktree, gx removes the worktree and shows a `cd` command to go back to the main folder. A worktree with uncommitted changes stops the command, even with `-f`.
+
+## Options
+
+These options apply to all commands:
+
+| Option            | Description                                                                     |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `-v`              | Show debug output, including each git command that gx runs.                     |
+| `-vv`             | Also show the output of each git command.                                       |
+| `-n`, `--dry-run` | Show the changes without making them. Commands that change the repository only. |
+| `-h`, `--help`    | Show help for gx or for a command.                                              |
+| `-V`, `--version` | Show the gx version.                                                            |
+
+You can put `-v` before or after the command: `gx -v push` and `gx push -v` do the same. For `gx status`, put it before the command.
 
 ## Configuration
 
-gx works out of the box with no configuration. To customize defaults, create `~/.config/gx/config.toml`:
+gx needs no configuration. To change its defaults, create `~/.config/gx/config.toml`. If `XDG_CONFIG_HOME` is set, gx reads `$XDG_CONFIG_HOME/gx/config.toml` instead.
+
+Every key is optional. This example shows every key with its default value:
 
 ```toml
 [branches]
-prefix = "feat"                            # branch prefix for `gx feat`
-protected = ["main", "master", "develop"]  # branches protected from cleanup
+prefix = "feat"                            # branch prefix for gx feat
+protected = ["main", "master", "develop"]  # branches that gx clean never deletes
 
 [worktree]
-directory = ".worktrees"                   # worktree base directory
+directory = ".worktrees"                   # base folder for worktrees
 
 [remote]
-name = "origin"                            # default remote name
+name = "origin"                            # remote for gx feat and a first gx push
 
 [display]
-nerd_font = true                           # use Nerd Font icons in the log (see Icons below)
-graph_style = "auto"                       # auto, unicode, branch-symbols, or ascii: characters drawn in the log graph
+nerd_font = true                           # Nerd Font icons for remote branches
+graph_style = "auto"                       # auto, unicode, branch-symbols, or ascii
 
 [integrate]
-strategy = "ask"                           # ask, rebase, merge, or ff-only: default strategy for reconciling a diverged branch
+strategy = "ask"                           # ask, rebase, merge, or ff-only
 ```
 
-Every key is optional. Only specify the ones you want to change.
+### Worktree folder
 
-### Worktree directory
+`worktree.directory` can be a relative or an absolute path:
 
-The worktree directory can be relative or absolute:
+- gx resolves a relative path, such as `.worktrees`, from the top folder of the current worktree.
+- gx uses an absolute path, such as `~/worktrees`, as it is.
 
-- Relative paths (e.g. `.worktrees`) are resolved from the repo root and must be listed in `.gitignore`.
-- Absolute paths (e.g. `~/tmp/worktrees`) are used as-is and have no `.gitignore` requirement.
+A worktree folder inside the repository must be in `.gitignore`.
+
+> **Note:** If you run `gx feat -w` from inside a worktree, a relative path resolves from that worktree. The new worktree is then inside the current one.
+
+### Integration strategy
+
+`integrate.strategy` sets what `gx pull` and `gx integrate` do when a branch has diverged:
+
+- `ask` shows both sides and asks you.
+- `rebase` or `merge` uses that method with no prompt.
+- `ff-only` fails, so you can decide by hand.
 
 ### Icons
 
-The `gx log` and `gx info` panels badge remote branches with [Nerd Font](https://www.nerdfonts.com) icons that match the host (GitHub, GitLab, or generic git). gx defaults to `nerd_font = true` because most developer terminals have a Nerd Font installed.
+The `gx log` and `gx info` panels mark remote branches with [Nerd Font](https://www.nerdfonts.com) icons for the host: GitHub, GitLab, or a general git icon. Most developer terminals have a Nerd Font, so `nerd_font` is `true` by default.
 
-If those badges show empty boxes or garbled characters, your terminal font lacks the icons. Set `nerd_font = false` (or `GX_NERD_FONT=false`) and gx falls back to a plain `@` symbol for every remote.
+If the badges show empty boxes or wrong characters, your terminal font does not have the icons. Set `nerd_font = false`. gx then uses `@` for remotes in the log, and only the remote name in the graph.
 
-The `graph_style` setting picks the characters for the `gx log --graph` lines. `auto` uses Unicode when the output encoding is UTF-8 and ASCII otherwise. The `branch-symbols` style needs kitty 0.36 or newer and shows empty boxes in other terminals. `graph_style` is separate from `nerd_font`: the terminal draws the branch symbols itself, and Nerd Fonts do not include them.
+`graph_style` sets the characters that draw the lines in `gx log --graph`:
+
+- `auto` uses `unicode` if the terminal uses UTF-8, and `ascii` if it does not.
+- `branch-symbols` uses symbols that the kitty terminal draws, in kitty 0.36 or later. Other terminals show empty boxes.
+
+`graph_style` does not depend on `nerd_font`, because Nerd Fonts do not include the branch symbols.
 
 ### Environment variables
 
-Override any setting per-invocation with environment variables. These take priority over the config file.
+An environment variable overrides the matching setting for one command. Environment variables take priority over the configuration file.
 
-| Variable                | Example                                          |
-| ----------------------- | ------------------------------------------------ |
-| `GX_BRANCH_PREFIX`      | `GX_BRANCH_PREFIX=fix gx feat`                   |
-| `GX_WORKTREE_DIRECTORY` | `GX_WORKTREE_DIRECTORY=~/wt gx feat -w`          |
-| `GX_PROTECTED_BRANCHES` | `GX_PROTECTED_BRANCHES=main,production gx clean` |
-| `GX_REMOTE_NAME`        | `GX_REMOTE_NAME=upstream gx push`                |
-| `GX_NERD_FONT`          | `GX_NERD_FONT=false gx log`                      |
-| `GX_INTEGRATE_STRATEGY` | `GX_INTEGRATE_STRATEGY=rebase gx pull`           |
-| `GX_GRAPH_STYLE`        | `GX_GRAPH_STYLE=ascii gx log --graph`            |
+| Variable                | Setting               | Example                                          |
+| ----------------------- | --------------------- | ------------------------------------------------ |
+| `GX_BRANCH_PREFIX`      | `branches.prefix`     | `GX_BRANCH_PREFIX=fix gx feat`                   |
+| `GX_PROTECTED_BRANCHES` | `branches.protected`  | `GX_PROTECTED_BRANCHES=main,production gx clean` |
+| `GX_WORKTREE_DIRECTORY` | `worktree.directory`  | `GX_WORKTREE_DIRECTORY=~/wt gx feat -w`          |
+| `GX_REMOTE_NAME`        | `remote.name`         | `GX_REMOTE_NAME=upstream gx push`                |
+| `GX_NERD_FONT`          | `display.nerd_font`   | `GX_NERD_FONT=false gx log`                      |
+| `GX_GRAPH_STYLE`        | `display.graph_style` | `GX_GRAPH_STYLE=ascii gx log --graph`            |
+| `GX_INTEGRATE_STRATEGY` | `integrate.strategy`  | `GX_INTEGRATE_STRATEGY=rebase gx pull`           |
+
+## Contributing
+
+To set up a development environment and send a change, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT
+gx is released under the [MIT License](LICENSE).

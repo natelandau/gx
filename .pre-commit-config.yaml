@@ -1,76 +1,44 @@
 ---
-# https://pre-commit.com
+# https://prek.j178.dev
+# Ruff covers the Python checks that pygrep-hooks and pre-commit-hooks also offer
+# (syntax, debugger calls, eval, mock misuse), so those hooks are left out.
 default_install_hook_types: [pre-commit, pre-push, commit-msg]
 default_stages: [pre-commit, manual]
 fail_fast: true
 repos:
-  - repo: "https://github.com/commitizen-tools/commitizen"
-    rev: v4.19.2
-    hooks:
-      - id: commitizen
-
-  - repo: "https://github.com/pre-commit/pygrep-hooks"
-    rev: v1.10.0
-    hooks:
-      - id: python-check-mock-methods
-      - id: python-no-eval
-      - id: python-no-log-warn
-      - id: python-use-type-annotations
-      - id: rst-backticks
-      - id: rst-directive-colons
-      - id: rst-inline-touching-normal
-      - id: text-unicode-replacement-char
-
-    # Use this hook over check-json because it supports comments in JSON5.
-  - repo: "https://gitlab.com/bmares/check-json5"
-    rev: v1.0.1
-    hooks:
-      - id: check-json5
-        exclude: .devcontainer/|.vscode/
-
   - repo: "https://github.com/pre-commit/pre-commit-hooks"
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
-      - id: check-ast
-      - id: check-builtin-literals
       - id: check-case-conflict
       - id: check-docstring-first
-      # - id: check-json
-      # exclude: .devcontainer/|.vscode/
+      - id: check-executables-have-shebangs
       - id: check-merge-conflict
       - id: check-shebang-scripts-are-executable
       - id: check-symlinks
       - id: check-toml
       - id: check-vcs-permalinks
-      - id: check-xml
-      - id: check-yaml
-      - id: debug-statements
-      - id: detect-private-key
+      - id: end-of-file-fixer
       - id: fix-byte-order-marker
       - id: mixed-line-ending
       - id: trailing-whitespace
-        types: [python]
         args: [--markdown-linebreak-ext=md]
-      - id: end-of-file-fixer
-        types: [python]
 
   - repo: "https://github.com/adrienverge/yamllint.git"
     rev: v1.38.0
     hooks:
       - id: yamllint
-        files: ^.*\.(yaml|yml)$
-        entry: yamllint --strict --config-file .yamllint.yml
+        args: [--strict, --config-file, .yamllint.yml]
 
   - repo: "https://github.com/astral-sh/ruff-pre-commit"
-    rev: v0.17.0
+    rev: v0.17.6
     hooks:
       - id: ruff-check
       - id: ruff-format
         args: [--check]
 
   - repo: "https://github.com/adhtruong/mirrors-typos"
-    rev: v1.51.1
+    rev: v1.52.2
     hooks:
       - id: typos
         args: ["--force-exclude"]
@@ -82,62 +50,53 @@ repos:
       - id: gitleaks
 
   - repo: "https://github.com/python-jsonschema/check-jsonschema"
-    rev: "0.38.2"
+    rev: "0.40.0"
     hooks:
+      - id: check-dependabot
+      - id: check-github-actions
       - id: check-github-workflows
-        args: ["--verbose"]
+
+  - repo: "https://github.com/rhysd/actionlint"
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  - repo: "https://github.com/shellcheck-py/shellcheck-py"
+    rev: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+        args: [--check-sourced, --severity=warning]
 
   - repo: "https://github.com/tsvikas/sync-with-uv"
-    rev: v0.6.0
+    rev: v0.7.0
     hooks:
       - id: sync-with-uv
 
   - repo: "https://github.com/crate-ci/committed"
-    rev: v1.1.11
+    rev: v1.1.12
     hooks:
       - id: committed
         stages: [commit-msg]
+      # Recheck every commit being pushed, which catches commits made with --no-verify
+      - id: committed
+        name: committed (commits being pushed)
+        args: [--no-wip, --no-fixup, "origin/HEAD..HEAD"]
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
 
   - repo: local
     hooks:
-      - id: shellcheck
-        name: shellcheck
-        entry: shellcheck --check-sourced --severity=warning
-        language: system
-        exclude: "reference/"
-        types: [shell]
-
       - id: ty
         name: ty
         entry: uv run duty ty
         language: system
         pass_filenames: false
-        types: [python]
-        files: ^(src/|tests/)
+        files: ^(src/|tests/|pyproject\.toml$|uv\.lock$)
 
       - id: pytest
         name: pytest
         entry: uv run duty test
         language: system
         pass_filenames: false
-        files: |
-          (?x)^(
-          src/|
-          tests/|
-          uv\.lock|
-          pyproject\.toml
-          )
-
-      # Workaround until commitizen fixes its commitizen-branch hook (see commitizen #1923).
-      # The upstream hook's args contain the literal "$PRE_COMMIT_FROM_REF..$PRE_COMMIT_TO_REF",
-      # but no client (pre-commit, prek) substitutes those placeholders, and `cz check` doesn't
-      # expand them either, so git receives them verbatim and fails with "ambiguous argument".
-      # Wrapping the call in `bash -c` forces the shell to expand the env vars prek/pre-commit
-      # do set. Remove this block once commitizen ships a fix upstream.
-      - id: commitizen-branch
-        name: commitizen check branch
-        entry: bash -c 'uv run --quiet cz check --rev-range "$PRE_COMMIT_FROM_REF..$PRE_COMMIT_TO_REF"' --
-        language: system
-        stages: [pre-push]
-        pass_filenames: false
-        always_run: true
+        files: ^(src/|tests/|pyproject\.toml$|uv\.lock$)

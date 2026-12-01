@@ -10,6 +10,7 @@ from nclutils.sh import ShellCommandError
 from gx.lib.branch import default_branch, has_commits
 from gx.lib.config import config, resolve_worktree_directory
 from gx.lib.git import check_git_repo, git, raise_on_error, repo_root, set_dry_run
+from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import DRY_RUN_OPTION, VERBOSE_OPTION
 from gx.lib.worktree import create_worktree
 
@@ -282,7 +283,7 @@ def feat(
       gx feat -n           Preview without creating anything
     """
     if verbose:
-        pp.configure(verbosity=verbose)
+        set_verbosity(verbose)
     if dry_run:
         set_dry_run(enabled=True)
     check_git_repo()

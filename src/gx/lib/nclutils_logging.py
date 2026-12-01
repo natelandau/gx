@@ -44,3 +44,13 @@ def configure_nclutils_logging() -> None:
 
     verbosity = pp.get_default().verbosity
     logger.setLevel(logging.DEBUG if verbosity >= Verbosity.DEBUG else logging.WARNING)
+
+
+def set_verbosity(verbosity: int) -> None:
+    """Apply a -v/-vv level to gx output and to the nclutils git command log together.
+
+    Args:
+        verbosity: Count of -v flags given on the command line.
+    """
+    pp.configure(verbosity=verbosity)
+    configure_nclutils_logging()

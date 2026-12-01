@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import typer
-from nclutils import pp
 from nclutils.git import is_git_repo
 from typer import rich_utils
 
 from gx import __version__
 from gx.commands import clean, done, feat, info, integrate, log, pull, push, status
 from gx.lib.git import check_git_installed
-from gx.lib.nclutils_logging import configure_nclutils_logging
+from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import VERBOSE_OPTION
 
 rich_utils.STYLE_HELPTEXT = ""  # ty:ignore[invalid-assignment]
@@ -46,7 +45,6 @@ def callback(
         "--version",
         "-V",
         callback=_version_callback,
-        is_flag=True,
         expose_value=False,
         is_eager=True,
         help="Show version and exit.",
@@ -69,14 +67,12 @@ def callback(
 
     Configure defaults in ~/.config/gx/config.toml
     """
-    pp.configure(verbosity=verbose)
-    configure_nclutils_logging()
+    set_verbosity(verbose)
     check_git_installed()
     if ctx.invoked_subcommand is None:
         if is_git_repo():
-            info_cmd = getattr(ctx.command, "commands", {}).get("info")
-            if info_cmd:
-                ctx.invoke(info_cmd)
+            # Invoking the info sub-app here would make it re-parse sys.argv and reject root options
+            info.show_dashboard()
         else:
             typer.echo(ctx.get_help())
 

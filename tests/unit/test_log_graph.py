@@ -842,34 +842,37 @@ def _git_result(stdout: str, *, ok: bool = True) -> CompletedCommand:
     )
 
 
+def _log_line(name: str, parents: tuple[str, ...], author: str = "Nate") -> str:
+    """Build one `git log` output line in the format LogGraph parses."""
+    rec = _record(name, parents)
+    return "\x1f".join(
+        [rec.sha, " ".join(rec.parents), rec.short_sha, "1", author, "", rec.subject]
+    )
+
+
+def _stub_render_inputs(mocker, lines: list[str], default: str | None = "main") -> None:
+    """Stub git and the repo queries so LogGraph.render draws the given log lines."""
+    mocker.patch("gx.lib.log_graph.find_default_branch", return_value=default)
+    mocker.patch.object(LogGraph, "_fork_points", return_value=frozenset())
+    mocker.patch.object(LogGraph, "_window_queries", return_value=[[]])
+    mocker.patch("gx.lib.log_graph.config", GxConfig(graph_style="unicode"))
+    mocker.patch("gx.lib.log_graph.build_log_context", return_value=_context())
+    mocker.patch("gx.lib.log_graph.render_legend", return_value=None)
+    mocker.patch(
+        "gx.lib.log_graph.git",
+        side_effect=lambda *a, **k: (
+            _git_result("\n".join(lines)) if a[0] == "log" else _git_result("", ok=False)
+        ),
+    )
+
+
 class TestLogGraphRender:
     """LogGraph.render orchestration with git stubbed out."""
-
-    @staticmethod
-    def _line(name: str, parents: tuple[str, ...], author: str = "Nate") -> str:
-        rec = _record(name, parents)
-        return "\x1f".join(
-            [rec.sha, " ".join(rec.parents), rec.short_sha, "1", author, "", rec.subject]
-        )
-
-    def _patch(self, mocker, lines: list[str], default: str | None = "main") -> None:
-        mocker.patch("gx.lib.log_graph.find_default_branch", return_value=default)
-        mocker.patch.object(LogGraph, "_fork_points", return_value=frozenset())
-        mocker.patch.object(LogGraph, "_window_queries", return_value=[[]])
-        mocker.patch("gx.lib.log_graph.config", GxConfig(graph_style="unicode"))
-        mocker.patch("gx.lib.log_graph.build_log_context", return_value=_context())
-        mocker.patch("gx.lib.log_graph.render_legend", return_value=None)
-        mocker.patch(
-            "gx.lib.log_graph.git",
-            side_effect=lambda *a, **k: (
-                _git_result("\n".join(lines)) if a[0] == "log" else _git_result("", ok=False)
-            ),
-        )
 
     def test_order_error_exits_without_drawing(self, mocker) -> None:
         """A GraphOrderError reports an error and exits 1."""
         # Given layout rejecting git's ordering
-        self._patch(mocker, [self._line("a", ())])
+        _stub_render_inputs(mocker, [_log_line("a", ())])
         mocker.patch("gx.lib.log_graph.layout", side_effect=GraphOrderError("bad"))
         error = mocker.patch("gx.lib.log_graph.pp.error")
 
@@ -883,7 +886,7 @@ class TestLogGraphRender:
     def test_fade_line_appended_when_lanes_open(self, mocker) -> None:
         """A last row whose parent is outside the window leaves a fade line."""
         # Given a single commit whose parent is not in the window
-        self._patch(mocker, [self._line("a", ("z",))])
+        _stub_render_inputs(mocker, [_log_line("a", ("z",))])
 
         # When
         out = LogGraph().render()
@@ -895,7 +898,7 @@ class TestLogGraphRender:
     def test_no_fade_line_when_all_lanes_closed(self, mocker) -> None:
         """A root commit closes every lane, so no fade line is drawn."""
         # Given
-        self._patch(mocker, [self._line("a", ())])
+        _stub_render_inputs(mocker, [_log_line("a", ())])
 
         # When / Then
         assert len(LogGraph().render()) == 1
@@ -903,7 +906,7 @@ class TestLogGraphRender:
     def test_legend_appended_after_blank_line(self, mocker) -> None:
         """A legend is separated from the graph by a blank line."""
         # Given a render whose legend exists
-        self._patch(mocker, [self._line("a", ())])
+        _stub_render_inputs(mocker, [_log_line("a", ())])
         mocker.patch("gx.lib.log_graph.render_legend", return_value=Text("legend"))
 
         # When
@@ -915,7 +918,7 @@ class TestLogGraphRender:
     def test_context_built_once_from_window(self, mocker) -> None:
         """The branch context is built once from the window's parents and default tip."""
         # Given a two-commit window with a resolvable default tip
-        self._patch(mocker, [self._line("a", ("b",)), self._line("b", ())])
+        _stub_render_inputs(mocker, [_log_line("a", ("b",)), _log_line("b", ())])
         mocker.patch.object(LogGraph, "_resolve_default", return_value=("main", _sha("a")))
         refs = BranchRefs(tips={"main": _sha("a")}, current="main", head_sha=_sha("a"))
         mocker.patch("gx.lib.log_graph.read_branch_refs", return_value=refs)
@@ -937,10 +940,10 @@ class TestLogGraphRender:
         # Given a six-commit run where only a folded middle commit has another author
         names = "abcdef"
         lines = [
-            self._line(n, (names[i + 1] if i + 1 < 6 else "z",), "Other" if n == "c" else "Nate")
+            _log_line(n, (names[i + 1] if i + 1 < 6 else "z",), "Other" if n == "c" else "Nate")
             for i, n in enumerate(names)
         ]
-        self._patch(mocker, lines)
+        _stub_render_inputs(mocker, lines)
 
         # When
         out = LogGraph().render()
@@ -1517,15 +1520,9 @@ class TestCleanHint:
 class TestRenderHint:
     """LogGraph.render places the hint after the legend."""
 
-    _patch = TestLogGraphRender._patch
-
-    @staticmethod
-    def _line(name: str, parents: tuple[str, ...]) -> str:
-        return TestLogGraphRender._line(name, parents)
-
     def test_render_appends_hint_after_legend(self, mocker) -> None:
         """The hint follows the legend directly."""
-        self._patch(mocker, [self._line("a", ())])
+        _stub_render_inputs(mocker, [_log_line("a", ())])
         mocker.patch("gx.lib.log_graph.render_legend", return_value=Text("legend"))
         mocker.patch("gx.lib.log_graph.render_clean_hint", return_value=Text("hint"))
 
@@ -1535,7 +1532,7 @@ class TestRenderHint:
 
     def test_render_hint_without_legend(self, mocker) -> None:
         """With no legend the hint gets its own blank line."""
-        self._patch(mocker, [self._line("a", ())])
+        _stub_render_inputs(mocker, [_log_line("a", ())])
         mocker.patch("gx.lib.log_graph.render_clean_hint", return_value=Text("hint"))
 
         out = LogGraph().render()
@@ -1544,7 +1541,7 @@ class TestRenderHint:
 
     def test_pseudo_row_rendered_above_tip(self, mocker) -> None:
         """A dirty tip in the window produces a pseudo-row line before its commit."""
-        self._patch(mocker, [self._line("a", ())])
+        _stub_render_inputs(mocker, [_log_line("a", ())])
         mocker.patch(
             "gx.lib.log_graph.build_log_context",
             return_value=_dirty_context({"fix": (0, 2, 0, 0)}, tip=_sha("a")),

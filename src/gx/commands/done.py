@@ -19,6 +19,7 @@ from rich.prompt import Confirm
 from gx.lib.branch import default_branch
 from gx.lib.git import check_git_repo, git, set_dry_run
 from gx.lib.github import pr_state
+from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import DRY_RUN_OPTION, VERBOSE_OPTION
 from gx.lib.sync import fetch_and_rebase, print_pull_summary, validate_branch
 from gx.lib.workspace import stash_if_dirty, unstash, update_submodules
@@ -163,7 +164,7 @@ def done(
       gx done -v           Run with debug output
     """
     if verbose:
-        pp.configure(verbosity=verbose)
+        set_verbosity(verbose)
     if dry_run:
         set_dry_run(enabled=True)
     check_git_repo()

@@ -9,6 +9,7 @@ from rich.prompt import Confirm
 
 from gx.lib.config import config
 from gx.lib.git import check_git_repo, get_dry_run, git, raise_on_error, set_dry_run
+from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import DRY_RUN_OPTION, VERBOSE_OPTION
 from gx.lib.stale_analyzer import CleanCandidate, StaleAnalyzer
 from gx.lib.worktree import remove_worktree
@@ -166,7 +167,7 @@ def clean(
       gx clean -n          Preview what would be removed
     """
     if verbose:
-        pp.configure(verbosity=verbose)
+        set_verbosity(verbose)
     if dry_run:
         set_dry_run(enabled=True)
     check_git_repo()

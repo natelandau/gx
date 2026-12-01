@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import typer
-from typer.core import TyperCommand
-
 from tests.unit.conftest import _completed
 
 
@@ -30,7 +27,6 @@ class TestInfoCommand:
         mocker.patch("gx.commands.info.stash_counts", return_value={})
         mocker.patch("gx.commands.info.count_file_statuses", return_value=(0, 0, 0, 0))
 
-        from gx.commands.info import info
+        from gx.commands.info import show_dashboard
 
-        ctx = typer.Context(TyperCommand("info"))
-        info(ctx=ctx)
+        show_dashboard()

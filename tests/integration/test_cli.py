@@ -1,5 +1,7 @@
 """Integration tests for gx CLI."""
 
+import logging
+
 from nclutils import pp
 from typer.testing import CliRunner
 
@@ -7,7 +9,6 @@ from gx import __version__
 from gx.cli import app
 from gx.lib.git import get_dry_run
 from tests.conftest import create_tmp_branch, create_tmp_commit
-from tests.unit.conftest import _completed
 
 runner = CliRunner()
 
@@ -44,6 +45,7 @@ class TestVerbosityFlag:
         result = runner.invoke(app, ["pull", "-v", "-n"])
         assert result.exit_code == 0
         assert pp.get_default().verbosity.value == 1
+        assert logging.getLogger("nclutils").level == logging.DEBUG
 
     def test_vv_after_subcommand(self, tmp_git_repo):
         """Verify -vv works after the subcommand name."""
@@ -69,24 +71,6 @@ class TestVersionFlag:
 
 class TestHelpOutput:
     """Tests for help text output."""
-
-    def test_bare_gx_in_repo_runs_info(self, mocker):
-        """Verify bare gx invocation inside a repo runs info instead of help."""
-        mocker.patch("gx.commands.info.check_git_repo", autospec=True)
-        mocker.patch(
-            "gx.commands.info.git",
-            return_value=_completed(returncode=0, stdout="test", stderr=""),
-        )
-        mocker.patch("gx.commands.info.repo_root", return_value=mocker.MagicMock())
-        mocker.patch("gx.lib.info_panels.gh_available", return_value=False)
-        mocker.patch("gx.lib.info_panels.list_worktrees", return_value=[])
-        mocker.patch("gx.commands.info.collect_branch_data", return_value=[])
-        mocker.patch("gx.commands.info.stash_counts", return_value={})
-        mocker.patch("gx.commands.info.count_file_statuses", return_value=(0, 0, 0, 0))
-
-        result = runner.invoke(app, [])
-        assert result.exit_code == 0
-        assert "Repository" in result.output
 
     def test_help_flag(self):
         """Verify --help flag prints help text."""

@@ -10,6 +10,11 @@ inputs:
     required: false
     default: ""
 
+  enable-cache:
+    description: "Restore and save the uv cache. Turn off in jobs whose output gets published."
+    required: false
+    default: "true"
+
   install-groups:
     description: "Groups to install with uv sync"
     required: false
@@ -19,15 +24,20 @@ runs:
   using: composite
   steps:
     - name: Setup uv with cache
-      uses: astral-sh/setup-uv@v10.0.1
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       with:
         version: "latest"
-        enable-cache: true
+        enable-cache: ${{ inputs.enable-cache }}
         python-version: ${{ inputs.python-version }}
 
+    # --locked fails the run when uv.lock is out of date with pyproject.toml
     - name: Install the project
       shell: bash
-      run: uv sync ${{ inputs.install-groups }}
+      env:
+        INSTALL_GROUPS: ${{ inputs.install-groups }}
+      run: |
+        read -ra groups <<< "$INSTALL_GROUPS"
+        uv sync --locked "${groups[@]}"
 
     - name: Show the Python version
       shell: bash

@@ -8,6 +8,7 @@ from nclutils.git import ahead_behind, is_rebase_in_progress
 
 from gx.lib.branch import upstream_ref_name
 from gx.lib.git import check_git_repo, git, set_dry_run
+from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import (
     DRY_RUN_OPTION,
     FF_ONLY_OPTION,
@@ -65,7 +66,7 @@ def pull(
       gx pull -v           Pull with debug output
     """
     if verbose:
-        pp.configure(verbosity=verbose)
+        set_verbosity(verbose)
     if dry_run:
         set_dry_run(enabled=True)
     check_git_repo()
