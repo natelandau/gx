@@ -108,7 +108,7 @@ def typos(ctx: Context) -> None:
 def prek(ctx: Context) -> None:
     """Run prek hooks."""
     ctx.run(
-        "PREK_SKIP=ty,pytest,ruff-check gate-cache --name prek -- prek run --all-files",
+        "PREK_SKIP=ty,pytest,ruff-check,ruff-format,typos gate-cache --name prek -- prek run --all-files",
         title=pyprefix("prek hooks"),
     )
 
