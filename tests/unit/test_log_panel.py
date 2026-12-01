@@ -9,7 +9,7 @@ import pytest
 from rich.console import Console
 
 from gx.lib.config import GxConfig
-from gx.lib.log_panel import LogPanel, _parse_entries
+from gx.lib.log_panel import LogPanel, _parse_entries, _remote_head_ref
 from gx.lib.refs import GITHUB_GLYPH, GITLAB_GLYPH, REMOTE_FALLBACK
 
 if TYPE_CHECKING:
@@ -429,7 +429,7 @@ class TestLogPanelRender:
         mocker.patch(
             "gx.lib.log_panel.git",
             autospec=True,
-            return_value=mocker.Mock(success=False, stdout=""),
+            return_value=mocker.Mock(ok=False, stdout="", stderr="fatal: bad revision"),
         )
         panel_obj = LogPanel(count=5)
         # When
@@ -457,3 +457,33 @@ class TestLogPanelRender:
         console.print(panel)
         output = buf.getvalue()
         assert "My Log" in output
+
+
+class TestRemoteHeadRef:
+    """Choosing the remote whose default branch gets the icon-only badge."""
+
+    def test_prefers_origin_over_earlier_sorted_remote(self, mocker):
+        """Verify origin wins over a remote that sorts before it."""
+        # Given remotes "fork" and "origin", with both advertising a default branch
+        mocker.patch(
+            "gx.lib.log_panel.remote_default_branch",
+            autospec=True,
+            side_effect=lambda remote: {"fork": "dev", "origin": "main"}[remote],
+        )
+        remotes = {"fork": "https://example.com/f.git", "origin": "git@github.com:a/b.git"}
+
+        # When / Then
+        assert _remote_head_ref(remotes)[0] == "origin/main"
+
+    def test_falls_back_to_a_remote_with_a_resolved_head(self, mocker):
+        """Verify a remote whose HEAD is unset is skipped for one that resolves."""
+        # Given origin with no HEAD symref and an upstream that has one
+        mocker.patch(
+            "gx.lib.log_panel.remote_default_branch",
+            autospec=True,
+            side_effect=lambda remote: {"origin": None, "upstream": "main"}[remote],
+        )
+        remotes = {"origin": "git@github.com:a/b.git", "upstream": "https://example.com/b.git"}
+
+        # When / Then
+        assert _remote_head_ref(remotes)[0] == "upstream/main"

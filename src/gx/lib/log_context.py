@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import zlib
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from nclutils import pp
@@ -18,6 +17,7 @@ from gx.lib.worktree import parse_worktree_porcelain
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
+    from pathlib import Path
 
     from gx.lib.graph_layout import Pipe
 
@@ -383,32 +383,33 @@ def read_checkouts(current: str | None) -> dict[str, Checkout]:
         return {}
     checkouts: dict[str, Checkout] = {}
     for index, raw in enumerate(parse_worktree_porcelain(result.stdout)):
-        name = raw.get("branch")
-        if name is None or {"bare", "detached", "prunable"} & raw.keys():
+        name = raw.branch
+        if name is None or raw.is_bare or raw.is_detached or raw.is_prunable:
             continue
-        path = Path(raw["path"])
+        path = raw.path
         counts = branch_file_statuses(is_current=name == current, wt_path=path)
         checkouts[name] = Checkout(
             path=path,
             dirty=counts if any(counts) else None,
             is_main=index == 0,
-            is_locked="locked" in raw,
+            is_locked=raw.is_locked,
         )
     return checkouts
 
 
-def read_merged(default: str | None) -> frozenset[str]:
+def read_merged(target: str | None) -> frozenset[str]:
     """List the local branches merged into the default branch.
 
     Args:
-        default: Name of the default branch, or None when there is none.
+        target: The default branch's tip SHA or ref, or None when there is none. A SHA
+            avoids a tag that shares the branch's name winning the lookup.
 
     Returns:
         The merged branch names, empty when there is no default or git fails.
     """
-    if default is None:
+    if target is None:
         return frozenset()
-    result = git("branch", "--merged", default, "--format=%(refname:lstrip=2)")
+    result = git("branch", "--merged", target, "--format=%(refname:lstrip=2)")
     if not result.ok:
         pp.debug(f"git branch --merged failed, merged state unavailable: {result.stderr}")
         return frozenset()
@@ -447,7 +448,7 @@ def build_log_context(
     remotes = remotes if remotes is not None else read_remotes()
     tips, current, head_sha = refs.tips, refs.current, refs.head_sha
     checkouts = checkouts if checkouts is not None else read_checkouts(current)
-    merged = merged if merged is not None else read_merged(default)
+    merged = merged if merged is not None else read_merged(default_tip)
     head_reachable = reachable([head_sha] if head_sha else [], parents)
     owners = assign_owners(
         parents, default_tip=default_tip, branch_tips=tips, current=current, default=default

@@ -23,7 +23,7 @@ import typer
 from nclutils import pp
 from rich.text import Text
 
-from gx.constants import LOG_ALL_REFS_ARGS
+from gx.constants import LOG_ALL_REFS_ARGS, LOG_REF_EXCLUDES
 from gx.lib.branch import find_default_branch
 from gx.lib.config import config
 from gx.lib.git import git, raise_on_error
@@ -56,7 +56,7 @@ from gx.lib.log_context import (
 from gx.lib.refs import parse_refs
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Mapping, Sequence
 
     from gx.lib.log_context import FileCounts
     from gx.lib.refs import RefDecoration
@@ -590,7 +590,7 @@ class LogGraph:
         resolved = self._resolve_default(find_default_branch())
         default, tip = resolved or (None, None)
         refs = read_branch_refs()
-        fork_points = self._fork_points(default, refs.tips)
+        fork_points = self._fork_points(default=default, default_tip=tip, branch_tips=refs.tips)
         blocks = [self._fetch(revs) for revs in self._window_queries(fork_points)]
         commits = join_blocks(*blocks) if len(blocks) > 1 else blocks[0]
         if not commits:
@@ -650,7 +650,8 @@ class LogGraph:
         """
         if not name:
             return None
-        local = git("rev-parse", "--verify", "--quiet", f"{name}^{{commit}}")
+        # Full ref names, since a tag sharing the branch's name would win a short-name lookup.
+        local = git("rev-parse", "--verify", "--quiet", f"refs/heads/{name}^{{commit}}")
         if local.ok and local.stdout:
             return name, local.stdout
 
@@ -660,7 +661,7 @@ class LogGraph:
         # `origin` first, since it is the remote a default branch is normally read from.
         for remote in sorted(remotes.stdout.split(), key=lambda r: r != "origin"):
             ref = f"{remote}/{name}"
-            result = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+            result = git("rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}^{{commit}}")
             if result.ok and result.stdout:
                 return ref, result.stdout
         return None
@@ -686,21 +687,27 @@ class LogGraph:
         return frozenset(trunk)
 
     @staticmethod
-    def _fork_points(target: str | None, branches: Iterable[str]) -> frozenset[str]:
+    def _fork_points(
+        *, default: str | None, default_tip: str | None, branch_tips: Mapping[str, str]
+    ) -> frozenset[str]:
         """Return the full SHA where each local branch leaves the default branch.
 
+        Compares commit SHAs rather than names, since a tag sharing a branch's name would
+        win a short-name lookup and move the fork point.
+
         Args:
-            target: The default branch ref, or None if there is none.
-            branches: Local branch names.
+            default: The default branch ref, skipped among the local branches.
+            default_tip: Full SHA of the default branch tip, or None if there is none.
+            branch_tips: Tip SHA by local branch name.
         """
-        if not target:
+        if not default_tip:
             return frozenset()
 
         points: set[str] = set()
-        for branch in branches:
-            if branch == target:
+        for branch, sha in branch_tips.items():
+            if branch == default:
                 continue
-            result = git("merge-base", target, branch)
+            result = git("merge-base", default_tip, sha)
             if result.ok and result.stdout:
                 points.add(result.stdout)
         return frozenset(points)
@@ -743,17 +750,53 @@ class LogGraph:
 
         stop_sha, stop_time = stop.stdout.split()
         unrelated = self._unrelated_refs(stop_sha)
+        # `--all` always adds HEAD, which `--exclude` cannot drop, so a checkout of an
+        # unrelated history moves from the main query to the date-bounded one by hand.
+        head_unrelated = self._head_is_unrelated(stop_sha)
         excludes = [f"--exclude={_escape_glob(ref)}" for ref in unrelated]
-        main = [*excludes, *LOG_ALL_REFS_ARGS, f"^{stop_sha}"]
+        main = [
+            *excludes,
+            *LOG_ALL_REFS_ARGS,
+            f"^{stop_sha}",
+            *(["^HEAD"] if head_unrelated else []),
+        ]
         in_window = git("rev-list", "--count", *main)
         if in_window.ok and in_window.stdout.isdigit() and int(in_window.stdout) < self.count:
             return newest
-        if not unrelated:
+        extra_tips = [*unrelated, *(["HEAD"] if head_unrelated else [])]
+        if not extra_tips:
             return [main]
         # `^stop` cannot bound a history unrelated to it (an orphan gh-pages branch),
         # so those refs get a date limit in a query of their own. A date limit on the
-        # main query would drop old commits that a recent merge brought in.
-        return [main, [*unrelated, f"--since=@{stop_time}", "--not", *excludes, *LOG_ALL_REFS_ARGS]]
+        # main query would drop old commits that a recent merge brought in. The
+        # exclusion uses `--glob=refs/*`, which is `--all` without HEAD.
+        return [
+            main,
+            [
+                *extra_tips,
+                f"--since=@{stop_time}",
+                "--not",
+                *excludes,
+                *LOG_REF_EXCLUDES,
+                "--glob=refs/*",
+            ],
+        ]
+
+    @staticmethod
+    def _head_is_unrelated(stop_sha: str) -> bool:
+        """Report whether HEAD is a commit whose history never reaches the window's stop commit.
+
+        Args:
+            stop_sha: The commit the window stops at.
+
+        Returns:
+            bool: True when HEAD resolves to a commit that does not descend from `stop_sha`.
+        """
+        head = git("rev-parse", "--verify", "--quiet", "HEAD")
+        if not head.ok or not head.stdout:
+            return False
+        # Exit 1 means "not an ancestor"; any other failure leaves HEAD in the main query.
+        return git("merge-base", "--is-ancestor", stop_sha, "HEAD").returncode == 1
 
     @staticmethod
     def _unrelated_refs(stop_sha: str) -> list[str]:
@@ -775,4 +818,11 @@ class LogGraph:
             f"--no-contains={stop_sha}",
             *(f"--contains={root}" for root in roots.stdout.split()),
         )
-        return refs.stdout.split() if refs.ok else []
+        if not refs.ok:
+            return []
+        # Stash and notes stay hidden, as LOG_ALL_REFS_ARGS hides them from the main query.
+        return [
+            ref
+            for ref in refs.stdout.split()
+            if ref != "refs/stash" and not ref.startswith("refs/notes/")
+        ]

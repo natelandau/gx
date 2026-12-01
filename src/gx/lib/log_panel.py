@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from nclutils import pp
 from nclutils.git import default_branch as remote_default_branch
 from rich.console import Group
 from rich.panel import Panel
@@ -78,23 +79,19 @@ def _remote_head_ref(remotes: Mapping[str, str]) -> tuple[str | None, str]:
     the remote-tracking decoration git emits in the log.
 
     Args:
-        remotes: Map of remote name to fetch URL, in `git remote` order.
+        remotes: Map of remote name to fetch URL.
 
     Returns:
         A (ref, glyph) tuple such as ("origin/main", ""). The ref is None when
-        no remote is configured or its HEAD is not resolved, in which case no
+        no remote is configured or no remote's HEAD is resolved, in which case no
         badge is drawn rather than guessing a ref that may match nothing.
     """
-    # `git remote -v` lists remotes in the same order as `git remote`, so the first is primary.
-    name = next(iter(remotes), None)
-    if name is None:
-        return None, ""
-
-    target = remote_default_branch(remote=name)
-    if target is None:
-        return None, ""
-
-    return f"{name}/{target}", remote_glyph(remotes[name])
+    # `git remote` sorts names alphabetically, so `origin` goes first explicitly.
+    for name in sorted(remotes, key=lambda remote: remote != "origin"):
+        target = remote_default_branch(remote=name)
+        if target is not None:
+            return f"{name}/{target}", remote_glyph(remotes[name])
+    return None, ""
 
 
 def _make_table() -> Table:
@@ -248,7 +245,10 @@ class LogPanel:
         """
         fmt = _FULL_FORMAT if self.show_body else _DEFAULT_FORMAT
         result = git("log", *LOG_ALL_REFS_ARGS, f"-n{self.count}", f"--format={fmt}")
-        if not result.ok or not result.stdout:
+        if not result.ok:
+            pp.debug(f"git log failed, log panel unavailable: {result.stderr}")
+            return None
+        if not result.stdout:
             return None
 
         remotes = read_remotes()

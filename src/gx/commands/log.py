@@ -24,6 +24,7 @@ COUNT_OPTION: int | None = typer.Option(
     "-c",
     help=f"Number of commits to show (default {DEFAULT_COUNT}). With --graph, show exactly the newest N commits, unfolded.",
     show_default=False,
+    min=1,
 )
 FULL_OPTION: bool = typer.Option(
     False,  # noqa: FBT003
