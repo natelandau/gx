@@ -22,11 +22,61 @@ _PORCELAIN_MIN_LINE_LEN = 4
 
 LEADER_WIDTH = 50
 
+_OCTAL_ESCAPE_LEN = 3
+
+# C-style escapes git uses when it quotes a path in porcelain output
+_PATH_ESCAPES: dict[str, int] = {
+    "a": 0x07,
+    "b": 0x08,
+    "t": 0x09,
+    "n": 0x0A,
+    "v": 0x0B,
+    "f": 0x0C,
+    "r": 0x0D,
+    '"': 0x22,
+    "\\": 0x5C,
+}
+
+
+def _unquote_path(path: str) -> str:
+    """Decode a path git quoted because it holds spaces, quotes, or non-ASCII bytes.
+
+    Args:
+        path: A path from porcelain output, quoted or not.
+
+    Returns:
+        str: The path as it appears on disk.
+    """
+    if len(path) <= 1 or not (path.startswith('"') and path.endswith('"')):
+        return path
+
+    body = path[1:-1]
+    decoded = bytearray()
+    index = 0
+    while index < len(body):
+        char = body[index]
+        next_char = body[index + 1 : index + 2]
+        octal = body[index + 1 : index + 1 + _OCTAL_ESCAPE_LEN]
+        if char != "\\":
+            decoded.extend(char.encode())
+            index += 1
+        elif next_char in _PATH_ESCAPES:
+            decoded.append(_PATH_ESCAPES[next_char])
+            index += 2
+        elif len(octal) == _OCTAL_ESCAPE_LEN and all(c in "01234567" for c in octal):
+            decoded.append(int(octal, 8))
+            index += 1 + _OCTAL_ESCAPE_LEN
+        else:
+            decoded.extend(char.encode())
+            index += 1
+    return decoded.decode("utf-8", errors="replace")
+
 
 def _parse_porcelain(output: str) -> list[tuple[str, str]]:
     """Parse `git status --porcelain=v1` output into (status_code, filepath) pairs.
 
-    Handles renames by extracting the destination path from "old -> new" format.
+    Handles renames by extracting the destination path from "old -> new" format,
+    and decodes paths git quoted.
 
     Args:
         output: Raw stdout from `git status --porcelain`.
@@ -45,7 +95,7 @@ def _parse_porcelain(output: str) -> list[tuple[str, str]]:
         path = line[3:]
         if " -> " in path:
             path = path.split(" -> ", 1)[1]
-        entries.append((code, path))
+        entries.append((code, _unquote_path(path)))
 
     return entries
 
@@ -106,19 +156,22 @@ def _build_file_tree(entries: list[tuple[str, str]], root_name: str) -> Tree | N
     if not entries:
         return None
 
-    tree = Tree(f"\U0001f333 {root_name}")
+    # Labels are Text so bracketed names like `app/[slug]/` are not read as Rich markup
+    tree = Tree(Text(f"\U0001f333 {root_name}"))
     dir_nodes: dict[str, Tree] = {}
 
     for code, filepath in sorted(entries, key=lambda e: e[1]):
-        parts = filepath.split("/")
-        filename = parts[-1]
+        # Git lists a wholly untracked directory once, as `dir/`
+        is_directory = filepath.endswith("/")
+        parts = filepath.rstrip("/").split("/")
+        filename = f"{parts[-1]}/" if is_directory else parts[-1]
         dirs = parts[:-1]
 
         parent = tree
         for i, d in enumerate(dirs):
             dir_key = "/".join(dirs[: i + 1])
             if dir_key not in dir_nodes:
-                dir_nodes[dir_key] = parent.add(f"{d}/")
+                dir_nodes[dir_key] = parent.add(Text(f"{d}/"))
             parent = dir_nodes[dir_key]
 
         parent.add(_file_entry_text(filename, code))
@@ -126,8 +179,8 @@ def _build_file_tree(entries: list[tuple[str, str]], root_name: str) -> Tree | N
     return tree
 
 
-def _info_text(message: str) -> Text:
-    """Build an info-styled Text with checkmark marker."""
+def info_text(message: str) -> Text:
+    """Build a checkmarked, info-styled message for a panel that has nothing to list."""
     text = Text()
     text.append("\u2713", style="info.marker")
     text.append(f"  {message}", style="info.message")
@@ -150,14 +203,12 @@ class StatusPanel:
         self.porcelain_output = porcelain_output
         self.repo_name = repo_name
 
-    def render(self) -> Tree | Text | None:
-        """Return a file tree, a clean-tree message, or None.
+    def render(self) -> Tree | Text:
+        """Return a file tree, or a clean-tree message when nothing changed.
 
         Returns:
-            A Rich Tree when there are changed files, a styled Text saying
-            "Working tree clean" when there are none, or None on empty input.
+            A Rich Tree when there are changed files, or a styled Text saying
+            "Working tree clean" when there are none.
         """
-        if not self.porcelain_output:
-            return _info_text("Working tree clean")
         entries = _parse_porcelain(self.porcelain_output)
-        return _build_file_tree(entries, self.repo_name)
+        return _build_file_tree(entries, self.repo_name) or info_text("Working tree clean")

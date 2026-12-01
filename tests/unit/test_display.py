@@ -73,6 +73,14 @@ class TestKvGrid:
         assert isinstance(grid, Table)
         assert grid.row_count == 1
 
+    def test_string_values_render_literally(self):
+        """Verify bracketed strings are shown as written, not parsed as Rich markup."""
+        from rich.console import Console
+
+        console = Console(width=120, record=True)
+        console.print(kv_grid([("Description", "Use [/path] or [bold]x")]))
+        assert "Use [/path] or [bold]x" in console.export_text()
+
     def test_empty_rows(self):
         """Verify an empty grid is returned for no input rows."""
         from rich.table import Table

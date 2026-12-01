@@ -11,12 +11,12 @@ from rich.table import Table
 
 from gx.lib.branch import collect_branch_data, count_file_statuses, has_commits
 from gx.lib.display import render_branch_panel, render_working_tree_panel
-from gx.lib.git import check_git_repo, git, repo_root
+from gx.lib.git import check_git_repo, git, raise_on_error, repo_root
 from gx.lib.info_panels import GitHubPanel, RepoPanel, StashPanel, WorktreePanel
 from gx.lib.log_panel import LogPanel
 from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import VERBOSE_OPTION
-from gx.lib.status_panel import _info_text
+from gx.lib.status_panel import info_text
 
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
 WIDE_THRESHOLD = 100
@@ -110,13 +110,12 @@ def show_dashboard() -> None:
         _compose_dashboard(
             repo=repo_p,
             github=github_p,
-            branches=Panel(_info_text("No commits yet"), title="Branches", border_style="dim"),
+            branches=Panel(info_text("No commits yet"), title="Branches", border_style="dim"),
         )
         return
 
     stash_data = stash_counts()
-    porcelain_result = git("status", "--porcelain")
-    porcelain = porcelain_result.stdout if porcelain_result.ok else ""
+    porcelain = raise_on_error(git("status", "--porcelain")).stdout
     staged, modified, unmerged, untracked = count_file_statuses(porcelain)
 
     branch_rows = collect_branch_data(

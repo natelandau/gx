@@ -53,38 +53,52 @@ def _human_size(size_bytes: int) -> str:
     return f"{value:.1f} TB"
 
 
-def _resolve_git_common_dir(root: Path) -> Path | None:
-    """Return the absolute path to the shared git directory, or None if it cannot be resolved.
+def _git_path(*args: str) -> Path | None:
+    """Resolve a `git rev-parse` path query to an absolute path.
 
-    Worktrees use a per-worktree git-dir but share the object database under the main
-    repo's git-dir; --git-common-dir always points to the shared one.
+    Git prints these paths relative to the working directory, which may be a
+    subdirectory of the repository root.
+
+    Args:
+        *args: The rev-parse path option, such as "--git-common-dir".
+
+    Returns:
+        Path | None: The absolute path, or None when git fails.
     """
-    result = git("rev-parse", "--git-common-dir")
-    if not result.ok:
+    result = git("rev-parse", *args)
+    if not result.ok or not result.stdout:
         return None
-    git_dir = Path(result.stdout)
-    return git_dir if git_dir.is_absolute() else (root / git_dir).resolve()
+    return Path(result.stdout).resolve()
 
 
 def _git_dir_size(git_common_dir: Path | None) -> str:
     """Return the .git directory size as a human-readable string, or em-dash if unknown."""
     if git_common_dir is None or not git_common_dir.is_dir():
         return "\u2014"
-    total = sum(f.stat().st_size for f in git_common_dir.rglob("*") if f.is_file())
+    total = 0
+    for path in git_common_dir.rglob("*"):
+        try:
+            if path.is_file():
+                total += path.stat().st_size
+        except FileNotFoundError:
+            # A concurrent git process (gc, fetch, a lock file) removed it mid-walk
+            continue
     return _human_size(total)
 
 
-def _last_fetch_time(git_common_dir: Path | None) -> str:
-    """Return a human-readable time since the last fetch, or "Never" if not known."""
-    if git_common_dir is None:
-        return "Never"
-    fetch_head = git_common_dir / "FETCH_HEAD"
-    if not fetch_head.exists():
+def _last_fetch_time(fetch_heads: list[Path]) -> str:
+    """Return a human-readable time since the newest fetch, or "Never" if not known.
+
+    Args:
+        fetch_heads: Candidate FETCH_HEAD files. Git writes one per worktree.
+    """
+    mtimes = [path.stat().st_mtime for path in fetch_heads if path.is_file()]
+    if not mtimes:
         return "Never"
 
-    mtime = fetch_head.stat().st_mtime
     now = datetime.now(tz=UTC).timestamp()
-    elapsed = int(now - mtime)
+    # Clamp so a FETCH_HEAD stamped in the future by clock skew reads as now
+    elapsed = max(0, int(now - max(mtimes)))
 
     if elapsed < _SECONDS_PER_MINUTE:
         return f"{elapsed}s ago"
@@ -109,23 +123,30 @@ def _submodule_count(root: Path) -> int:
     return content.count("[submodule ")
 
 
-def _gh_open_count(resource: str) -> int | None:
-    """Fetch the count of open items (PRs or issues) via the gh CLI.
+def _repo_age() -> str:
+    """Return the relative age of the oldest root commit reachable from HEAD, or em-dash.
+
+    `git log --reverse --max-count=1` limits before reversing and so returns the newest
+    commit; listing root commits instead stays cheap on long histories.
+    """
+    result = git("log", "--max-parents=0", "--format=%ct%x09%ar", "HEAD")
+    if not result.ok or not result.stdout:
+        return "—"
+    oldest = min(result.stdout.splitlines(), key=lambda line: int(line.split("\t", 1)[0]))
+    return oldest.split("\t", 1)[1]
+
+
+def _open_count_text(data: dict[str, object], field: str, style: str) -> Text:
+    """Return the open-item total from `gh repo view` JSON as styled Text, or em-dash.
 
     Args:
-        resource: The gh resource type - "pr" or "issue".
+        data: Parsed `gh repo view --json` output.
+        field: The connection field, "pullRequests" or "issues".
+        style: Rich style for the count.
     """
-    result = run_command(
-        ["gh", resource, "list", "--state", "open", "--json", "number", "--jq", "length"],
-        timeout=GH_TIMEOUT,
-        check=False,
-    )
-    if not result.ok:
-        return None
-    try:
-        return int(result.stdout)
-    except (ValueError, TypeError):
-        return None
+    connection = data.get(field)
+    count = connection.get("totalCount") if isinstance(connection, dict) else None
+    return Text(str(count), style=style) if isinstance(count, int) else Text("—")
 
 
 class RepoPanel:
@@ -171,11 +192,16 @@ class RepoPanel:
             else "\u2014"
         )
 
-        age_result = git("log", "--reverse", "--format=%ar", "--max-count=1")
-        age_val = age_result.stdout if age_result.ok and age_result.stdout else "\u2014"
-
         sub_count = _submodule_count(self.root)
-        git_common_dir = _resolve_git_common_dir(self.root)
+        git_common_dir = _git_path("--git-common-dir")
+        fetch_heads = [
+            path
+            for path in (
+                _git_path("--git-path", "FETCH_HEAD"),
+                git_common_dir / "FETCH_HEAD" if git_common_dir else None,
+            )
+            if path is not None
+        ]
 
         rows: list[tuple[str | Text, str | Text]] = [
             ("Path", str(self.root)),
@@ -185,9 +211,9 @@ class RepoPanel:
             ("Latest tag", tag_val),
             ("Commits", commit_val),
             ("Contributors", contrib_val),
-            ("Repo age", age_val),
+            ("Repo age", _repo_age()),
             ("Disk size", _git_dir_size(git_common_dir)),
-            ("Last fetch", _last_fetch_time(git_common_dir)),
+            ("Last fetch", _last_fetch_time(fetch_heads)),
         ]
         if sub_count:
             rows.append(("Submodules", str(sub_count)))
@@ -215,7 +241,14 @@ class GitHubPanel:
             return None
 
         result = run_command(
-            ["gh", "repo", "view", "--json", "description,visibility,stargazerCount,isFork,parent"],
+            [
+                "gh",
+                "repo",
+                "view",
+                "--json",
+                # issues and pullRequests are uncapped open totals; `gh pr list` stops at 30
+                "description,visibility,stargazerCount,isFork,parent,issues,pullRequests",
+            ],
             timeout=GH_TIMEOUT,
             check=False,
         )
@@ -238,13 +271,8 @@ class GitHubPanel:
             parent_name = parent.get("nameWithOwner", "unknown")
             fork_val = Text(f"Yes \u2014 {parent_name}", style="dim")
 
-        pr_count = _gh_open_count("pr")
-        pr_text = Text(str(pr_count), style="green") if pr_count is not None else Text("\u2014")
-
-        issue_count = _gh_open_count("issue")
-        issue_text = (
-            Text(str(issue_count), style="red") if issue_count is not None else Text("\u2014")
-        )
+        pr_text = _open_count_text(data, "pullRequests", "green")
+        issue_text = _open_count_text(data, "issues", "red")
 
         rows: list[tuple[str | Text, str | Text]] = [
             ("Description", description),
@@ -323,7 +351,8 @@ class WorktreePanel:
                 rel_path = str(wt.path.relative_to(self.root))
             except ValueError:
                 rel_path = str(wt.path)
-            grid.add_row(branch, rel_path)
+            # Text keeps a bracketed path from being parsed as Rich markup
+            grid.add_row(Text(branch), Text(rel_path))
 
         if not missing:
             return Panel(grid, title="Worktrees", border_style="dim")
