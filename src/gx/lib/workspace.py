@@ -11,7 +11,7 @@ import typer
 from nclutils import pp
 from nclutils.git import is_dirty
 
-from gx.lib.git import git, raise_on_error, repo_root
+from gx.lib.git import get_dry_run, git, raise_on_error, repo_root
 
 
 def has_submodules() -> bool:
@@ -20,25 +20,51 @@ def has_submodules() -> bool:
 
 
 def rollback(*, stashed: bool) -> None:
-    """Unstash if we stashed earlier, then exit."""
+    """Restore stashed changes after a failed operation, then exit.
+
+    Args:
+        stashed: Whether local changes were stashed before the operation.
+
+    Raises:
+        typer.Exit: Always, after any restore attempt.
+    """
     if stashed:
         pp.warning("Restoring stashed changes...")
-        git("stash", "pop")
+        result = git("stash", "pop")
+        if not result.ok:
+            pp.error(
+                "Could not restore stashed changes",
+                details=[
+                    result.stderr or f"Command failed: {result.command_line}",
+                    "Your changes are still in the stash. Run 'git stash pop' to restore them",
+                ],
+            )
     raise typer.Exit(1)
+
+
+def _stash_tip() -> str:
+    """Return the commit at the top of the stash, or an empty string when there is none."""
+    return git("rev-parse", "-q", "--verify", "refs/stash").stdout
 
 
 def stash_if_dirty() -> bool:
     """Stash uncommitted changes if the working tree is dirty.
 
     Returns:
-        True if changes were stashed, False otherwise.
+        True if a new stash entry was created, False otherwise.
     """
     if not is_dirty():
         return False
 
+    # A change git cannot stash, such as new commits inside a submodule, makes the tree
+    # dirty while `git stash` saves nothing. Reporting a stash then would make the later
+    # pop apply an older, unrelated stash entry.
+    tip_before = _stash_tip()
     with pp.step("Stash local changes"):
         raise_on_error(git("stash", "--include-untracked"))
-    return True
+    if get_dry_run():
+        return True
+    return _stash_tip() != tip_before
 
 
 def update_submodules(*, stashed: bool) -> None:

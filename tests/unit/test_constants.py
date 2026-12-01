@@ -1,30 +1,36 @@
 """Tests for gx constants."""
 
-from gx.constants import (
-    READ_ONLY_GIT_COMMANDS,
-    READ_ONLY_GIT_COMPOUND_COMMANDS,
-)
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from gx.constants import xdg_config_home
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
-def test_read_only_git_commands_is_frozenset() -> None:
-    """Verify READ_ONLY_GIT_COMMANDS is a frozenset of strings."""
-    assert isinstance(READ_ONLY_GIT_COMMANDS, frozenset)
-    assert all(isinstance(cmd, str) for cmd in READ_ONLY_GIT_COMMANDS)
+@pytest.mark.parametrize("value", ["", "relative/config"])
+def test_xdg_config_home_ignores_empty_or_relative_value(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify an empty or relative XDG_CONFIG_HOME falls back to ~/.config."""
+    # Given a home directory and an invalid XDG_CONFIG_HOME
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", value)
+
+    # When / Then
+    assert xdg_config_home() == tmp_path / ".config"
 
 
-def test_read_only_git_commands_contains_expected() -> None:
-    """Verify READ_ONLY_GIT_COMMANDS contains core read-only commands."""
-    assert "status" in READ_ONLY_GIT_COMMANDS
-    assert "log" in READ_ONLY_GIT_COMMANDS
-    assert "diff" in READ_ONLY_GIT_COMMANDS
-    assert "push" not in READ_ONLY_GIT_COMMANDS
-    assert "commit" not in READ_ONLY_GIT_COMMANDS
+def test_xdg_config_home_uses_absolute_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify an absolute XDG_CONFIG_HOME is used as the config base directory."""
+    # Given an absolute XDG_CONFIG_HOME
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
 
-
-def test_read_only_git_compound_commands() -> None:
-    """Verify READ_ONLY_GIT_COMPOUND_COMMANDS maps commands to read-only subcommands."""
-    assert isinstance(READ_ONLY_GIT_COMPOUND_COMMANDS, dict)
-    assert "branch" in READ_ONLY_GIT_COMPOUND_COMMANDS
-    assert "worktree" in READ_ONLY_GIT_COMPOUND_COMMANDS
-    assert isinstance(READ_ONLY_GIT_COMPOUND_COMMANDS["branch"], frozenset)
-    assert isinstance(READ_ONLY_GIT_COMPOUND_COMMANDS["worktree"], frozenset)
+    # When / Then
+    assert xdg_config_home() == tmp_path

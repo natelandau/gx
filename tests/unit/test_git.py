@@ -78,8 +78,10 @@ class TestReadOnlyClassification:
             ("diff", "--quiet"),
             ("show", "HEAD"),
             ("rev-parse", "--is-inside-work-tree"),
+            ("remote",),
             ("remote", "-v"),
-            ("config", "user.name"),
+            ("remote", "get-url", "origin"),
+            ("config", "--get", "user.name"),
             ("ls-files",),
             ("describe", "--tags"),
         ],
@@ -101,6 +103,12 @@ class TestReadOnlyClassification:
             ("stash", "pop"),
             ("reset", "--hard"),
             ("rebase", "main"),
+            ("remote", "add", "upstream", "https://example.com/repo.git"),
+            ("remote", "set-url", "origin", "https://example.com/repo.git"),
+            ("config", "user.name", "someone"),
+            ("config", "--unset", "user.name"),
+            ("symbolic-ref", "HEAD", "refs/heads/main"),
+            ("stash",),
         ],
     )
     def test_mutating_commands(self, args: tuple[str, ...]):
@@ -123,7 +131,6 @@ class TestReadOnlyClassification:
             ("branch", "-r"),
             ("worktree", "list"),
             ("worktree", "list", "--porcelain"),
-            ("symbolic-ref", "refs/remotes/origin/HEAD"),
             ("merge-base", "main", "feature"),
             ("for-each-ref", "refs/heads"),
             ("rev-list", "--count", "main..feature"),
@@ -142,6 +149,9 @@ class TestReadOnlyClassification:
             ("worktree", "add", ".worktrees/feat", "-b", "feat"),
             ("worktree", "remove", ".worktrees/feat"),
             ("worktree", "prune"),
+            ("branch", "-r", "-d", "origin/old"),
+            ("branch", "-a", "--delete", "old"),
+            ("branch", "--list", "--set-upstream-to=origin/main"),
         ],
     )
     def test_compound_mutating_commands(self, args: tuple[str, ...]):
