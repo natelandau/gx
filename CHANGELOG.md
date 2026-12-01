@@ -1,3 +1,19 @@
+## v0.13.0 (2026-12-01)
+
+### Feat
+
+- **sync**: add --no-verify to gx pull and gx integrate (#42)
+- **push**: add --no-verify to skip the pre-push hook (#34)
+
+### Fix
+
+- **display**: correct gx status and gx info output
+- **log**: bound the graph and find the remote default branch
+- **worktree**: repair feat, done, and clean worktree handling
+- **sync**: repair pull, integrate, and push edge cases
+- **core**: repair config, dry-run, stash, and PR lookups
+- **dry-run**: fetch remote refs before previewing changes (#40)
+
 ## v0.12.0 (2026-10-12)
 
 ### Feat
