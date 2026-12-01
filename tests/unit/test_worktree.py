@@ -97,6 +97,18 @@ class TestCreateWorktree:
         result = create_worktree(Path(".worktrees/feat"), "feat")
         assert result.ok is False
 
+    def test_returns_failed_prune_without_adding(self, mocker):
+        """Verify create_worktree() reports a failed prune instead of running worktree add."""
+        mock_git = mocker.patch(
+            "gx.lib.worktree.git",
+            return_value=_completed(returncode=1, stdout="", stderr="fatal: cannot prune"),
+        )
+        from gx.lib.worktree import create_worktree
+
+        result = create_worktree(Path(".worktrees/feat"), "feat")
+        assert result.stderr == "fatal: cannot prune"
+        mock_git.assert_called_once_with("worktree", "prune")
+
     def test_creates_worktree_with_start_point(self, mocker):
         """Verify create_worktree() passes start_point to git worktree add."""
         mock_git = mocker.patch(
@@ -214,8 +226,8 @@ class TestParseWorktreePorcelain:
     """Tests for parse_worktree_porcelain()."""
 
     def test_parses_every_entry_kind(self):
-        """Verify path, commit, branch, bare, detached, locked, and prunable keys are recorded."""
-        from gx.lib.worktree import parse_worktree_porcelain
+        """Verify path, commit, branch, bare, detached, locked, and prunable are recorded."""
+        from gx.lib.worktree import WorktreeEntry, parse_worktree_porcelain
 
         output = (
             "worktree /repo\nHEAD aaa\nbranch refs/heads/main\n\n"
@@ -227,16 +239,11 @@ class TestParseWorktreePorcelain:
         )
 
         assert parse_worktree_porcelain(output) == [
-            {"path": "/repo", "commit": "aaa", "branch": "main"},
-            {"path": "/repo/bare", "bare": ""},
-            {"path": "/repo/wt", "commit": "bbb", "detached": ""},
-            {
-                "path": "/repo/gone",
-                "commit": "ccc",
-                "branch": "feat/x",
-                "prunable": "gitdir file points to non-existent location",
-            },
-            {"path": "/repo/usb", "commit": "ddd", "branch": "feat/y", "locked": "on usb"},
+            WorktreeEntry(path=Path("/repo"), commit="aaa", branch="main"),
+            WorktreeEntry(path=Path("/repo/bare"), is_bare=True),
+            WorktreeEntry(path=Path("/repo/wt"), commit="bbb", is_detached=True),
+            WorktreeEntry(path=Path("/repo/gone"), commit="ccc", branch="feat/x", is_prunable=True),
+            WorktreeEntry(path=Path("/repo/usb"), commit="ddd", branch="feat/y", is_locked=True),
         ]
 
 
@@ -245,14 +252,14 @@ class TestSharedEntries:
 
     def test_views_use_given_entries_without_git(self, mocker, tmp_path):
         """Verify missing_worktrees and checked_out_branches reuse passed entries."""
-        from gx.lib.worktree import checked_out_branches, missing_worktrees
+        from gx.lib.worktree import WorktreeEntry, checked_out_branches, missing_worktrees
 
         # Given
         git = mocker.patch("gx.lib.worktree.git")
         entries = [
-            {"path": str(tmp_path), "branch": "main"},
-            {"path": str(tmp_path / "gone"), "branch": "old", "prunable": ""},
-            {"path": str(tmp_path / "usb"), "branch": "usb", "locked": ""},
+            WorktreeEntry(path=tmp_path, branch="main"),
+            WorktreeEntry(path=tmp_path / "gone", branch="old", is_prunable=True),
+            WorktreeEntry(path=tmp_path / "usb", branch="usb", is_locked=True),
         ]
 
         # When

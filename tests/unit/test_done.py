@@ -85,10 +85,10 @@ class TestDoneGuards:
 def _delete_calls() -> list:
     """Return the standard happy-path git side-effect chain for branch deletion.
 
-    Sequence: checkout target → rev-parse HEAD (for pre-pull diff summary) → branch -D.
+    Sequence: checkout target → branch -D → rev-parse HEAD (for pre-pull diff summary).
     Tests where _verify_merged also fetches should prepend an extra _ok().
     """
-    return [_ok(), _ok(stdout="abc"), _ok()]
+    return [_ok(), _ok(), _ok(stdout="abc")]
 
 
 def _patch_verification(
@@ -109,6 +109,8 @@ def _patch_verification(
     merged_set = frozenset({"feature-x"}) if is_merged_value else frozenset()
     mocker.patch("gx.commands.done.gone_branches", autospec=True, return_value=gone_set)
     mocker.patch("gx.commands.done.merged_branches", autospec=True, return_value=merged_set)
+    # No upstream on the default branch keeps the merge check on the local ref and out of git.
+    mocker.patch("gx.commands.done.tracking_branch", autospec=True, return_value=None)
     return mocker.patch("gx.commands.done.Confirm.ask", autospec=True, return_value=confirm)
 
 
@@ -140,8 +142,8 @@ class TestDoneMode1:
         mock_git = mocker.patch("gx.commands.done.git", autospec=True)
         mock_git.side_effect = [
             _ok(),  # checkout main
-            _ok(stdout="abc"),  # rev-parse HEAD (before)
             _ok(),  # branch -D feature-x
+            _ok(stdout="abc"),  # rev-parse HEAD (before)
         ]
 
         # When
@@ -179,8 +181,8 @@ class TestDoneMode1:
         mock_git = mocker.patch("gx.commands.done.git", autospec=True)
         mock_git.side_effect = [
             _ok(),  # checkout main
-            _ok(stdout="abc"),  # rev-parse HEAD (before)
             _fail(stderr="not fully merged"),  # branch -D fails
+            _ok(stdout="abc"),  # rev-parse HEAD (before)
         ]
 
         # When: should NOT raise
@@ -237,8 +239,8 @@ class TestDoneMode2:
         mock_git = mocker.patch("gx.commands.done.git", autospec=True)
         mock_git.side_effect = [
             _ok(),  # checkout main
-            _ok(stdout="abc"),  # rev-parse HEAD (before pull)
             _ok(),  # branch -D feature-x
+            _ok(stdout="abc"),  # rev-parse HEAD (before pull)
         ]
 
         # When

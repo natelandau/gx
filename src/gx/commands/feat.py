@@ -1,6 +1,7 @@
 """Feat subcommand for gx."""
 
 import re
+from typing import NamedTuple
 
 import typer
 from nclutils import pp
@@ -9,10 +10,10 @@ from nclutils.sh import ShellCommandError
 
 from gx.lib.branch import default_branch, has_commits
 from gx.lib.config import config, resolve_worktree_directory
-from gx.lib.git import check_git_repo, git, raise_on_error, repo_root, set_dry_run
+from gx.lib.git import check_git_repo, git, raise_on_error, set_dry_run
 from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import DRY_RUN_OPTION, VERBOSE_OPTION
-from gx.lib.worktree import create_worktree
+from gx.lib.worktree import create_worktree, main_worktree_path
 
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
 
@@ -130,13 +131,16 @@ def _local_default_ahead_of_remote(default: str) -> int:
     return ahead
 
 
-def _maybe_warn_local_ahead(*, default: str, local: bool, name: str | None, worktree: bool) -> None:
+def _maybe_warn_local_ahead(
+    *, default: str, local: bool, feat_branch: str, named: bool, worktree: bool
+) -> None:
     """Inform the user when local default has unpushed commits not in the new branch.
 
     No-op when local=True (the user already opted in to local mode) or when
     local default matches the remote tip. Otherwise prints the count of
     skipped commits and the exact `gx feat --local` command they can run to
-    branch from local instead, preserving worktree mode and branch name.
+    branch from local instead, preserving worktree mode and branch name. The hint
+    names the normalized branch so it stays a valid single shell argument.
     """
     if local:
         return
@@ -146,18 +150,33 @@ def _maybe_warn_local_ahead(*, default: str, local: bool, name: str | None, work
 
     commit_word = "commit" if ahead == 1 else "commits"
     cmd = "gx feat -w --local" if worktree else "gx feat --local"
-    if name:
-        cmd += f" {name}"
+    if named:
+        cmd += f" {feat_branch.removeprefix(f'{config.branch_prefix}/')}"
     pp.warning(
         f"Local {default} has {ahead} {commit_word} not on {config.remote_name}/{default}; new branch will not include them.",
         details=[f"Run `{cmd}` to branch from local {default} instead."],
     )
 
 
-def _prepare_feat_branch(name: str | None, *, local: bool) -> tuple[str, str, str]:
-    """Run shared guards and return (feat_branch, start_point, default).
+class FeatBranchPlan(NamedTuple):
+    """The feature branch to create and where it starts.
 
-    Check for detached HEAD, fetch the default branch (unless local=True),
+    Attributes:
+        feat_branch: Full name of the new branch, including the prefix.
+        start_point: Ref the new branch starts from.
+        default: The default branch, for follow-up messages.
+    """
+
+    feat_branch: str
+    start_point: str
+    default: str
+
+
+def _prepare_feat_branch(name: str | None, *, local: bool) -> FeatBranchPlan:
+    """Run shared guards and return the branch to create and its start point.
+
+    Check for detached HEAD, fetch the default branch (unless local=True or
+    the remote is not configured),
     warn if currently on a feat/* branch, resolve the branch name, and
     verify it doesn't exist. The returned start_point is origin/<default>
     when present (local=False) so the new branch is rooted at the freshly
@@ -182,8 +201,12 @@ def _prepare_feat_branch(name: str | None, *, local: bool) -> tuple[str, str, st
     default = default_branch()
 
     if not local:
-        with pp.step(f"Fetch latest {default} from {config.remote_name}"):
-            raise_on_error(git("fetch", config.remote_name, default, run_in_dry_run=True))
+        remotes = git("remote").stdout.splitlines()
+        if config.remote_name in remotes:
+            with pp.step(f"Fetch latest {default} from {config.remote_name}"):
+                raise_on_error(git("fetch", config.remote_name, default, run_in_dry_run=True))
+        else:
+            pp.info(f"No remote named {config.remote_name}, so branch from local {default}")
 
     if branch.startswith(f"{config.branch_prefix}/"):
         pp.warning(f"Currently on {branch}")
@@ -196,13 +219,19 @@ def _prepare_feat_branch(name: str | None, *, local: bool) -> tuple[str, str, st
 
     start_point = _resolve_start_point(default, local=local)
 
-    return feat_branch, start_point, default
+    return FeatBranchPlan(feat_branch=feat_branch, start_point=start_point, default=default)
 
 
 def _create_branch(name: str | None, *, local: bool = False) -> None:
     """Create a feature branch and switch to it."""
     feat_branch, start_point, default = _prepare_feat_branch(name, local=local)
-    _maybe_warn_local_ahead(default=default, local=local, name=name, worktree=False)
+    _maybe_warn_local_ahead(
+        default=default,
+        local=local,
+        feat_branch=feat_branch,
+        named=name is not None,
+        worktree=False,
+    )
 
     with pp.step(f"Create branch {feat_branch} from {start_point}"):
         result = git("checkout", "--no-track", "-b", feat_branch, start_point)
@@ -220,16 +249,21 @@ def _create_branch(name: str | None, *, local: bool = False) -> None:
 def _create_worktree_branch(name: str | None, *, local: bool = False) -> None:
     """Create a feature branch in a new worktree."""
     feat_branch, start_point, default = _prepare_feat_branch(name, local=local)
-    _maybe_warn_local_ahead(default=default, local=local, name=name, worktree=True)
+    _maybe_warn_local_ahead(
+        default=default, local=local, feat_branch=feat_branch, named=name is not None, worktree=True
+    )
 
-    root = repo_root()
+    # Anchor in the main worktree so running from a linked worktree does not nest worktrees.
+    root = main_worktree_path()
     worktree_base = resolve_worktree_directory(root)
     prefix = config.branch_prefix
     worktree_path = worktree_base / prefix / feat_branch.removeprefix(f"{prefix}/")
 
-    # Only check gitignore for in-repo (relative) worktree directories
+    # Only check gitignore for in-repo (relative) worktree directories. Check the new
+    # worktree's path, not the base: a directory-only pattern such as `.worktrees/`
+    # does not match the base before it exists on disk.
     if worktree_base.is_relative_to(root):
-        check = git("check-ignore", "-q", str(worktree_base))
+        check = git("check-ignore", "-q", str(worktree_path), cwd=root)
         if not check.ok:
             pp.error(
                 f"{worktree_base.name}/ is not in .gitignore. Add it before creating worktrees."

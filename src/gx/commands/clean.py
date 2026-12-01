@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import typer
 from nclutils import pp
 from nclutils.git import current_branch
@@ -65,16 +67,24 @@ def _display_candidates(
         )
 
 
+class RemovalCounts(NamedTuple):
+    """Outcome counts of a cleanup run."""
+
+    worktrees_removed: int
+    branches_removed: int
+    failures: int
+
+
 def _remove_candidates(
     worktree_candidates: list[CleanCandidate],
     branch_candidates: list[CleanCandidate],
     *,
     force: bool,
-) -> tuple[int, int, int]:
+) -> RemovalCounts:
     """Remove stale worktrees and branches.
 
     Returns:
-        (worktrees_removed, branches_removed, failures) counts.
+        RemovalCounts: How many worktrees and branches were removed, and how many failed.
     """
     wt_removed = 0
     br_removed = 0
@@ -106,7 +116,9 @@ def _remove_candidates(
             pp.warning(f"Failed to delete branch {c.branch}: {result.stderr}")
             failures += 1
 
-    return wt_removed, br_removed, failures
+    return RemovalCounts(
+        worktrees_removed=wt_removed, branches_removed=br_removed, failures=failures
+    )
 
 
 def _print_removal_summary(wt_removed: int, br_removed: int) -> None:
@@ -179,16 +191,16 @@ def clean(
     protected = config.protected_branches | (frozenset({cur}) if cur else frozenset())
 
     analyzer = StaleAnalyzer(protected, force=force)
-    wt_candidates, br_candidates, wt_skipped = analyzer.analyze()
+    analysis = analyzer.analyze()
 
-    if not wt_candidates and not br_candidates:
-        if wt_skipped:
-            _display_candidates([], [], wt_skipped)
+    if not analysis.worktrees and not analysis.branches:
+        if analysis.skipped:
+            _display_candidates([], [], analysis.skipped)
         else:
             pp.success("Nothing to clean")
         return
 
-    _display_candidates(wt_candidates, br_candidates, wt_skipped)
+    _display_candidates(analysis.worktrees, analysis.branches, analysis.skipped)
 
     if get_dry_run():
         return
@@ -196,9 +208,9 @@ def clean(
     if not yes and not Confirm.ask("Delete these items?", default=False):
         return
 
-    wt_removed, br_removed, failures = _remove_candidates(wt_candidates, br_candidates, force=force)
+    removal = _remove_candidates(analysis.worktrees, analysis.branches, force=force)
 
-    _print_removal_summary(wt_removed, br_removed)
+    _print_removal_summary(removal.worktrees_removed, removal.branches_removed)
 
-    if failures and not wt_removed and not br_removed:
+    if removal.failures and not removal.worktrees_removed and not removal.branches_removed:
         raise typer.Exit(1)

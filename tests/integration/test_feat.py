@@ -2,7 +2,7 @@
 
 import shutil
 
-from nclutils.git import tracking_branch
+from nclutils.git import branch_exists, tracking_branch
 from typer.testing import CliRunner
 
 from gx.cli import app
@@ -11,6 +11,7 @@ from tests.conftest import (
     create_tmp_branch,
     create_tmp_commit,
     create_tmp_worktree,
+    remove_tmp_remote,
 )
 
 runner = CliRunner()
@@ -41,6 +42,18 @@ class TestFeatBranch:
         assert result.exit_code == 0
         assert "feat/2" in result.output
 
+    def test_branches_from_local_default_without_remote(self, tmp_git_repo):
+        """Verify feat works in a repo with no remote by branching from the local default."""
+        # Given a repo whose only remote was removed
+        remove_tmp_remote(tmp_git_repo)
+
+        # When
+        result = runner.invoke(app, ["feat", "login"])
+
+        # Then
+        assert result.exit_code == 0, result.output
+        assert branch_exists("feat/login")
+
     def test_new_branch_has_no_upstream(self, tmp_git_repo):
         """Verify feat creates branches without an upstream tracking ref.
 
@@ -60,11 +73,24 @@ class TestFeatWorktree:
     """Tests for feat command worktree creation against real repo."""
 
     def test_creates_worktree(self, tmp_git_repo):
-        """Verify feat --worktree creates worktree at correct path."""
-        (tmp_git_repo / ".worktrees").mkdir()
+        """Verify feat --worktree creates the first worktree before its base folder exists."""
         result = runner.invoke(app, ["feat", "--worktree"])
-        assert result.exit_code == 0
-        assert "feat/1" in result.output
+        assert result.exit_code == 0, result.output
+        assert (tmp_git_repo / ".worktrees" / "feat" / "1").is_dir()
+
+    def test_worktree_from_linked_worktree_lands_in_main_checkout(self, tmp_git_repo, monkeypatch):
+        """Verify feat -w run inside a linked worktree creates the new one beside it, not nested."""
+        # Given the shell is inside an existing linked worktree
+        linked = create_tmp_worktree(tmp_git_repo, "other", tmp_git_repo / ".worktrees" / "other")
+        monkeypatch.chdir(linked)
+
+        # When
+        result = runner.invoke(app, ["feat", "--worktree", "login"])
+
+        # Then
+        assert result.exit_code == 0, result.output
+        assert (tmp_git_repo / ".worktrees" / "feat" / "login").is_dir()
+        assert not (linked / ".worktrees").exists()
 
     def test_reuses_path_of_hand_deleted_worktree(self, tmp_git_repo):
         """Verify feat -w succeeds when its target path is still registered to a missing worktree."""
