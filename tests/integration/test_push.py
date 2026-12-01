@@ -5,6 +5,7 @@ from typer.testing import CliRunner
 from gx.cli import app
 from gx.lib.git import git
 from tests.conftest import (
+    checkout_tmp_branch,
     create_tmp_branch,
     create_tmp_commit,
     make_tmp_dirty,
@@ -69,3 +70,36 @@ class TestPushIntegration:
         result = runner.invoke(app, ["push", "--no-verify"])
         assert result.exit_code == 0
         assert "1 commit(s)" in result.output
+
+    def test_push_sends_current_branch_to_differently_named_upstream(self, tmp_git_repo):
+        """Verify push publishes the current branch, not a local branch named like its upstream."""
+        # Given a branch that tracks origin/feat/upstream-name, and a local branch of that name
+        create_tmp_branch(tmp_git_repo, "feat/upstream-name")
+        push_tmp_branch(tmp_git_repo)
+        checkout_tmp_branch(tmp_git_repo, "main")
+        create_tmp_branch(tmp_git_repo, "feat/local-name")
+        git("branch", "--set-upstream-to=origin/feat/upstream-name")
+        create_tmp_commit(tmp_git_repo, "work on local-name")
+        local_tip = git("rev-parse", "HEAD").stdout
+
+        # When
+        result = runner.invoke(app, ["push"])
+
+        # Then the current branch's commit lands on the upstream
+        assert result.exit_code == 0
+        remote_tip = git("ls-remote", "origin", "refs/heads/feat/upstream-name").stdout.split()[0]
+        assert remote_tip == local_tip
+
+    def test_push_to_default_branch_upstream_prompts(self, tmp_git_repo, mocker):
+        """Verify a feature branch that tracks the default branch asks before pushing to it."""
+        mock_confirm = mocker.patch(
+            "gx.commands.push.Confirm.ask", autospec=True, return_value=False
+        )
+        create_tmp_branch(tmp_git_repo, "feat/tracks-main")
+        git("branch", "--set-upstream-to=origin/main")
+        create_tmp_commit(tmp_git_repo, "work")
+
+        result = runner.invoke(app, ["push"])
+
+        assert result.exit_code == 0
+        mock_confirm.assert_called_once()

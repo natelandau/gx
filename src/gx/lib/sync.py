@@ -11,10 +11,16 @@ from enum import Enum
 
 import typer
 from nclutils import pp
-from nclutils.git import ahead_behind, current_branch, is_rebase_in_progress, tracking_branch
+from nclutils.git import (
+    ahead_behind,
+    branch_exists,
+    current_branch,
+    is_rebase_in_progress,
+    tracking_branch,
+)
 from rich.prompt import Prompt
 
-from gx.lib.branch import is_remote_ref, upstream_ref_name
+from gx.lib.branch import is_remote_ref, ref_exists, upstream_ref_name
 from gx.lib.config import config
 from gx.lib.display import commit_text
 from gx.lib.git import get_dry_run, git
@@ -212,6 +218,8 @@ def warn_if_stale_base(target_ref: str) -> None:
     if tracking is None:
         return
     upstream_ref = upstream_ref_name(*tracking)
+    if not ref_exists(upstream_ref):  # upstream deleted and pruned, nothing to compare
+        return
     _, behind = ahead_behind(target_ref, upstream_ref)
     if behind > 0:
         pp.warning(
@@ -229,6 +237,8 @@ def announce_push_hint() -> None:
     if tracking is None or tracking[0] == ".":  # a local upstream is never pushed to
         return
     upstream_ref = upstream_ref_name(*tracking)
+    if not ref_exists(upstream_ref):  # upstream deleted and pruned, nothing to compare
+        return
     ahead, _ = ahead_behind(branch, upstream_ref)
     if ahead == 0:
         return
@@ -324,6 +334,14 @@ def validate_branch(branch: str | None = None) -> tuple[str, str, str]:
             raise typer.Exit(1)
 
     tracking = tracking_branch(branch)
+    # Dry run skips the checkout that would create the branch from, and track, its remote copy
+    if (
+        tracking is None
+        and get_dry_run()
+        and not branch_exists(branch)
+        and ref_exists(upstream_ref_name(config.remote_name, branch))
+    ):
+        tracking = (config.remote_name, branch)
     if tracking is None:
         pp.error(f"Branch '{branch}' has no upstream tracking branch configured.")
         raise typer.Exit(1)
@@ -332,12 +350,13 @@ def validate_branch(branch: str | None = None) -> tuple[str, str, str]:
     return branch, remote, remote_branch
 
 
-def fetch_and_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
-    """Fetch from remote and pull with rebase.
+def fetch_remote(remote: str, *, stashed: bool) -> None:
+    """Fetch from a remote, restoring stashed changes and exiting on failure.
+
+    Runs in dry run too, so a preview compares against fresh remote refs.
 
     Args:
         remote: The remote name to fetch from.
-        remote_branch: The remote branch to rebase onto.
         stashed: Whether local changes were stashed, used for rollback.
     """
     with pp.step(f"Fetch from {remote}"):
@@ -346,6 +365,15 @@ def fetch_and_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
             pp.error(f"Failed to fetch from {remote}: {result.stderr}")
             rollback(stashed=stashed)
 
+
+def pull_with_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
+    """Pull with rebase, leaving a conflicted rebase in progress for the user to resolve.
+
+    Args:
+        remote: The remote name to pull from.
+        remote_branch: The remote branch to rebase onto.
+        stashed: Whether local changes were stashed, used for rollback.
+    """
     upstream_ref = upstream_ref_name(remote, remote_branch)
     with pp.step(f"Pull with rebase from {upstream_ref}"):
         result = git("pull", "--rebase", remote, remote_branch)
@@ -363,7 +391,19 @@ def fetch_and_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
                 rollback(stashed=stashed)
 
 
-def print_pull_summary(head_before: str, remote: str, remote_branch: str) -> None:
+def fetch_and_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
+    """Fetch from remote and pull with rebase.
+
+    Args:
+        remote: The remote name to fetch from.
+        remote_branch: The remote branch to rebase onto.
+        stashed: Whether local changes were stashed, used for rollback.
+    """
+    fetch_remote(remote, stashed=stashed)
+    pull_with_rebase(remote, remote_branch, stashed=stashed)
+
+
+def print_pull_summary(head_before: str | None, remote: str, remote_branch: str) -> None:
     """Print a summary of the commits that arrived from the remote.
 
     Counts commits against the remote-tracking ref rather than HEAD. A
@@ -372,7 +412,7 @@ def print_pull_summary(head_before: str, remote: str, remote_branch: str) -> Non
     against ``remote/branch`` isolates only what actually came from the remote.
 
     Args:
-        head_before: The commit SHA before the pull.
+        head_before: The commit SHA before the pull, or None when the branch had no commits.
         remote: The remote name.
         remote_branch: The remote branch name.
     """
@@ -383,8 +423,11 @@ def print_pull_summary(head_before: str, remote: str, remote_branch: str) -> Non
         return
 
     verb = "Would pull" if get_dry_run() else "Pull"
-    log_result = git("log", "--oneline", f"{head_before}..{upstream_ref}")
-    if log_result.ok and log_result.stdout:
+    log_range = f"{head_before}..{upstream_ref}" if head_before else upstream_ref
+    log_result = git("log", "--oneline", log_range)
+    if log_result.ok and not log_result.stdout:  # the branch was only ahead of its upstream
+        pp.success("Already up to date")
+    elif log_result.ok:
         commits = log_result.stdout.splitlines()
         pp.success(
             f"{verb} {len(commits)} new commit(s) from {upstream_ref}",

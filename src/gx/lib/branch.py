@@ -30,6 +30,7 @@ from nclutils.git import (
 from nclutils.git import default_branch as nc_default_branch
 from nclutils.sh import ShellCommandError
 
+from gx.lib.config import config
 from gx.lib.git import git
 from gx.lib.refs import remote_of
 
@@ -48,7 +49,7 @@ def find_default_branch() -> str | None:
     with an unborn HEAD (no commits yet, so ``refs/heads/main`` does not exist)
     and repos whose default branch has a non-standard name.
     """
-    name = nc_default_branch()
+    name = nc_default_branch(remote=config.remote_name)
     if name:
         return name
 
@@ -119,6 +120,38 @@ def is_remote_ref(ref: str) -> bool:
     return remote_for_ref(ref) is not None
 
 
+def ref_exists(ref: str) -> bool:
+    """Report whether a ref resolves to a commit, so callers can skip queries that would fail.
+
+    An upstream that was deleted on the remote and pruned, or a local branch
+    that was removed, stays configured but no longer resolves.
+
+    Args:
+        ref: The ref name to test, such as `origin/main`.
+    """
+    return git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").ok
+
+
+def comparison_ref(branch: str) -> str:
+    """Name the ref to compare against a branch, so queries work when only the remote has it.
+
+    The default branch advertised by the remote's HEAD may have no local
+    branch, and git cannot resolve a bare branch name then. Fall back to the
+    remote-tracking copy, which holds the same history.
+
+    Args:
+        branch: A branch name, such as the default branch.
+
+    Returns:
+        The branch itself when it exists locally, otherwise its remote-tracking
+        ref when that exists, otherwise the branch name unchanged.
+    """
+    if branch_exists(branch):
+        return branch
+    remote_ref = upstream_ref_name(config.remote_name, branch)
+    return remote_ref if ref_exists(remote_ref) else branch
+
+
 def has_commits() -> bool:
     """Report whether the repository has at least one commit.
 
@@ -127,7 +160,7 @@ def has_commits() -> bool:
     skip commit-dependent queries (``git branch --merged``, ahead/behind counts)
     that abort with "malformed object name" against such a ref.
     """
-    return git("rev-parse", "--verify", "--quiet", "HEAD").ok
+    return ref_exists("HEAD")
 
 
 @dataclass(frozen=True)
@@ -213,7 +246,7 @@ def branch_remote_counts(
     if branch == target:
         at_ahead, at_behind = 0, 0
     else:
-        at_ahead, at_behind = ahead_behind(branch, target)
+        at_ahead, at_behind = ahead_behind(branch, comparison_ref(target))
 
     ar_ahead: int | None = None
     ar_behind: int | None = None

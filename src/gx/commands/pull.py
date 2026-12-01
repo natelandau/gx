@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import typer
 from nclutils import pp
-from nclutils.git import ahead_behind, is_rebase_in_progress
+from nclutils.git import ahead_behind
 
-from gx.lib.branch import upstream_ref_name
+from gx.lib.branch import ref_exists, upstream_ref_name
 from gx.lib.git import check_git_repo, git, set_dry_run
 from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import (
@@ -21,9 +21,10 @@ from gx.lib.sync import (
     announce_push_hint,
     classify_sync_state,
     ensure_one_strategy_flag,
+    fetch_remote,
     print_pull_summary,
+    pull_with_rebase,
     reconcile_divergence,
-    report_conflict,
     validate_branch,
 )
 from gx.lib.workspace import rollback, stash_if_dirty, unstash, update_submodules
@@ -76,16 +77,22 @@ def pull(
     branch, remote, remote_branch = validate_branch()
     upstream_ref = upstream_ref_name(remote, remote_branch)
     stashed = stash_if_dirty()
-    head_before = git("rev-parse", "HEAD")
+    head_before = git("rev-parse", "--verify", "--quiet", "HEAD")
 
-    with pp.step(f"Fetch from {remote}"):
-        result = git("fetch", remote, run_in_dry_run=True)
-        if not result.ok:
-            pp.error(f"Failed to fetch from {remote}: {result.stderr}")
-            rollback(stashed=stashed)
+    fetch_remote(remote, stashed=stashed)
 
-    ahead, behind = ahead_behind(branch, upstream_ref)
-    state = classify_sync_state(ahead, behind)
+    if not ref_exists(upstream_ref):
+        pp.error(
+            f"Upstream '{upstream_ref}' does not exist. It may have been deleted from {remote}."
+        )
+        rollback(stashed=stashed)
+
+    # A branch with no commits yet has nothing to reconcile, and git pull fills it from upstream
+    if head_before.ok:
+        ahead, behind = ahead_behind(branch, upstream_ref)
+        state = classify_sync_state(ahead, behind)
+    else:
+        ahead, behind, state = 0, 0, SyncState.FAST_FORWARD
 
     if state is SyncState.DIVERGED:
         reconcile_divergence(
@@ -99,20 +106,7 @@ def pull(
             stashed=stashed,
         )
     else:
-        with pp.step(f"Pull with rebase from {upstream_ref}"):
-            result = git("pull", "--rebase", remote, remote_branch)
-            if not result.ok:
-                if is_rebase_in_progress():
-                    report_conflict("rebase")
-                    if stashed:
-                        pp.warning(
-                            "Your local changes remain stashed. "
-                            "Run 'git stash pop' after resolving the conflict."
-                        )
-                    rollback(stashed=False)
-                else:
-                    pp.error(f"Failed to pull from {upstream_ref}")
-                    rollback(stashed=stashed)
+        pull_with_rebase(remote, remote_branch, stashed=stashed)
 
     update_submodules(stashed=stashed)
     unstash(stashed=stashed)
@@ -120,4 +114,4 @@ def pull(
     if state is SyncState.DIVERGED:
         announce_push_hint()
 
-    print_pull_summary(head_before.stdout, remote, remote_branch)
+    print_pull_summary(head_before.stdout if head_before.ok else None, remote, remote_branch)

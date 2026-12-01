@@ -312,7 +312,12 @@ class TestPushGuardRails:
         assert "detached HEAD" in captured.err
 
     def test_default_branch_prompts_confirmation(
-        self, mocker, mock_push_check_git_repo, mock_push_git, mock_push_default_branch
+        self,
+        mocker,
+        mock_push_check_git_repo,
+        mock_push_git,
+        mock_push_default_branch,
+        mock_push_tracking_branch,
     ):
         """Verify push to default branch prompts for confirmation."""
         # Given
@@ -328,6 +333,30 @@ class TestPushGuardRails:
 
         # Then
         mock_confirm.assert_called_once()
+
+    def test_closed_stdin_cancels_default_branch_push(
+        self,
+        mocker,
+        mock_push_check_git_repo,
+        mock_push_git,
+        mock_push_default_branch,
+        mock_push_tracking_branch,
+        capsys,
+    ):
+        """Verify a push to the default branch is cancelled when no answer can be read."""
+        # Given a non-interactive run where the prompt hits end of input
+        mocker.patch("gx.commands.push.current_branch", autospec=True, return_value="main")
+        mocker.patch("gx.commands.push.Confirm.ask", autospec=True, side_effect=EOFError)
+
+        # When
+        ctx = typer.Context(TyperCommand("push"))
+        with pytest.raises(typer.Exit) as exc_info:
+            push(ctx=ctx, verbose=0, dry_run=False, force=False, tags=False, no_verify=False)
+
+        # Then nothing is pushed
+        assert exc_info.value.exit_code == 0
+        assert not any("push" in call.args for call in mock_push_git.call_args_list)
+        assert "Cancelled push" in capsys.readouterr().out
 
     def test_force_skips_default_branch_prompt(
         self,

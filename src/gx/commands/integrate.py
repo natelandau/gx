@@ -6,8 +6,8 @@ import typer
 from nclutils import pp
 from nclutils.git import ahead_behind, current_branch, is_dirty, tracking_branch
 
-from gx.lib.branch import remote_for_ref, upstream_ref_name
-from gx.lib.git import check_git_repo, git, raise_on_error, set_dry_run
+from gx.lib.branch import has_commits, remote_for_ref, upstream_ref_name
+from gx.lib.git import check_git_repo, get_dry_run, git, raise_on_error, set_dry_run
 from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import (
     DRY_RUN_OPTION,
@@ -59,6 +59,23 @@ def _resolve_target(ref: str | None) -> tuple[str, str | None]:
         raise typer.Exit(0)
     remote, remote_branch = tracking
     return upstream_ref_name(remote, remote_branch), None if remote == "." else remote
+
+
+def _compare_to_target(branch: str, target_ref: str) -> tuple[int, int, SyncState]:
+    """Count how far the branch is ahead of and behind the target, and classify the result.
+
+    Args:
+        branch: The current branch.
+        target_ref: The ref being integrated in.
+
+    Returns:
+        tuple[int, int, SyncState]: The ahead count, the behind count, and the sync state.
+    """
+    # A branch with no commits yet has nothing to reconcile, and a fast-forward fills it
+    if not has_commits():
+        return 0, 0, SyncState.FAST_FORWARD
+    ahead, behind = ahead_behind(branch, target_ref)
+    return ahead, behind, classify_sync_state(ahead, behind)
 
 
 @app.callback(invoke_without_command=True)
@@ -115,8 +132,7 @@ def integrate(
 
     warn_if_stale_base(target_ref)
 
-    ahead, behind = ahead_behind(branch, target_ref)
-    state = classify_sync_state(ahead, behind)
+    ahead, behind, state = _compare_to_target(branch, target_ref)
 
     if state is SyncState.UP_TO_DATE:
         if ahead > 0:
@@ -128,12 +144,20 @@ def integrate(
 
     if state is SyncState.FAST_FORWARD:
         fast_forward(target_ref)
-        pp.success(f"Fast-forwarded to {target_ref}.")
+        pp.success(
+            f"Would fast-forward to {target_ref}."
+            if get_dry_run()
+            else f"Fast-forwarded to {target_ref}."
+        )
         announce_push_hint()
         return
 
     reconcile_divergence(
         branch, target_ref, ahead, behind, rebase=rebase, merge=merge, ff_only=ff_only
     )
-    pp.success(f"Integrated {target_ref} into {branch}.")
+    pp.success(
+        f"Would integrate {target_ref} into {branch}."
+        if get_dry_run()
+        else f"Integrated {target_ref} into {branch}."
+    )
     announce_push_hint()

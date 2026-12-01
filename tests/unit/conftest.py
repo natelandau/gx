@@ -78,8 +78,10 @@ def mock_ahead_behind(mocker):
     """Patch ahead_behind() at the pull command's usage site, returning (0, 0) by default.
 
     A (0, 0) result classifies as SyncState.UP_TO_DATE, keeping tests on the
-    non-diverged pull path without invoking a real git subprocess.
+    non-diverged pull path without invoking a real git subprocess. Also reports the
+    upstream ref as present, so the pull reaches the comparison.
     """
+    mocker.patch("gx.commands.pull.ref_exists", autospec=True, return_value=True)
     return mocker.patch("gx.commands.pull.ahead_behind", autospec=True, return_value=(0, 0))
 
 
