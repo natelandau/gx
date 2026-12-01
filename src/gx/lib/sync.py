@@ -334,7 +334,7 @@ def fetch_and_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
         stashed: Whether local changes were stashed, used for rollback.
     """
     with pp.step(f"Fetch from {remote}"):
-        result = git("fetch", remote)
+        result = git("fetch", remote, run_in_dry_run=True)
         if not result.ok:
             rollback(stashed=stashed)
 

@@ -79,7 +79,7 @@ def pull(
     head_before = git("rev-parse", "HEAD")
 
     with pp.step(f"Fetch from {remote}"):
-        result = git("fetch", remote)
+        result = git("fetch", remote, run_in_dry_run=True)
         if not result.ok:
             pp.error(f"Failed to fetch from {remote}: {result.stderr}")
             rollback(stashed=stashed)

@@ -118,7 +118,7 @@ def _verify_merged(branch: str, target: str) -> None:
     # doesn't, and a successful gh check would make the fetch wasted work.
     if state is None:
         with pp.step("Refresh remote refs"):
-            git("fetch", "--prune")
+            git("fetch", "--prune", run_in_dry_run=True)
         if branch in gone_branches() or branch in merged_branches(target):
             return
 

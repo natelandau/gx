@@ -107,7 +107,7 @@ def integrate(
 
     if fetch_remote is not None:
         with pp.step(f"Fetch from {fetch_remote}"):
-            raise_on_error(git("fetch", fetch_remote))
+            raise_on_error(git("fetch", fetch_remote, run_in_dry_run=True))
 
     if not git("rev-parse", "--verify", "--quiet", target_ref).ok:
         pp.error(f"Cannot resolve ref '{target_ref}'.")

@@ -22,7 +22,7 @@ app = typer.Typer(rich_markup_mode="rich", context_settings=CONTEXT_SETTINGS)
 def _fetch() -> None:
     """Fetch from remote with prune to update tracking refs."""
     with pp.step("Fetch with prune"):
-        raise_on_error(git("fetch", "--prune"))
+        raise_on_error(git("fetch", "--prune", run_in_dry_run=True))
 
 
 def _prune_worktrees() -> None:
