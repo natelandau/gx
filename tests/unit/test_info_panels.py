@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from nclutils.git import Remote
+from rich.console import Console
 from rich.panel import Panel
 
 from gx.lib.info_panels import GitHubPanel, StashPanel, WorktreePanel
@@ -49,16 +50,22 @@ class TestGithubPanel:
             "stargazerCount": 42,
             "isFork": False,
             "parent": None,
+            "pullRequests": {"totalCount": 45},
+            "issues": {"totalCount": 7},
         }
         gh_success = _completed(returncode=0, stdout=json.dumps(repo_data))
         with (
             patch("gx.lib.info_panels.gh_available", return_value=True),
             patch("gx.lib.info_panels.is_github_remote", return_value=True),
             patch("gx.lib.info_panels.run_command", return_value=gh_success),
-            patch("gx.lib.info_panels._gh_open_count", side_effect=lambda r: 2 if r == "pr" else 5),
         ):
             result = GitHubPanel(_remote()).render()
         assert isinstance(result, Panel)
+        console = Console(width=120, record=True)
+        console.print(result)
+        lines = console.export_text().splitlines()
+        assert any("Open PRs" in line and "45" in line for line in lines)
+        assert any("Open issues" in line and "7" in line for line in lines)
 
     def test_returns_panel_for_fork(self):
         """Verify Panel returned and fork info shown when repo is a fork."""
@@ -74,7 +81,6 @@ class TestGithubPanel:
             patch("gx.lib.info_panels.gh_available", return_value=True),
             patch("gx.lib.info_panels.is_github_remote", return_value=True),
             patch("gx.lib.info_panels.run_command", return_value=gh_success),
-            patch("gx.lib.info_panels._gh_open_count", return_value=0),
         ):
             result = GitHubPanel(_remote()).render()
         assert isinstance(result, Panel)

@@ -9,7 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from gx.cli import app
-from tests.conftest import create_tmp_worktree
+from tests.conftest import create_tmp_commit, create_tmp_worktree
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -50,6 +50,32 @@ class TestInfoCommand:
         result = runner.invoke(app, args)
         assert result.exit_code == 0, result.output
         assert "Repository" in result.output
+
+    def test_info_from_subdirectory_reads_repo_metadata(
+        self, tmp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Verify repo age comes from the first commit and disk size resolves from a subdirectory."""
+        # Given a newest commit dated in the future and a cwd below the repo root
+        monkeypatch.setenv("GIT_AUTHOR_DATE", "2099-01-01T00:00:00")
+        monkeypatch.setenv("GIT_COMMITTER_DATE", "2099-01-01T00:00:00")
+        create_tmp_commit(tmp_git_repo)
+        monkeypatch.delenv("GIT_AUTHOR_DATE")
+        monkeypatch.delenv("GIT_COMMITTER_DATE")
+        subdir = tmp_git_repo / "src"
+        subdir.mkdir()
+        monkeypatch.chdir(subdir)
+
+        # When
+        result = runner.invoke(app, ["info"])
+
+        # Then
+        assert result.exit_code == 0, result.output
+        lines = result.output.splitlines()
+        age_line = next(line for line in lines if "Repo age" in line)
+        disk_line = next(line for line in lines if "Disk size" in line)
+        assert "ago" in age_line
+        assert "future" not in age_line
+        assert "—" not in disk_line
 
     def test_status_still_works(self, tmp_git_repo: Path):
         """Verify gx status still works independently."""

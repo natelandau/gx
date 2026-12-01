@@ -27,7 +27,7 @@ def commit_text(line: str) -> Text:
     """Color SHAs, conventional-commit types/scopes, and PR refs in a commit line."""
     text = Text(line)
     text.highlight_regex(r"\b[0-9a-f]{7,12}\b", "yellow")
-    text.highlight_regex(rf"(?:{_COMMIT_TYPES})(?:\([^)]+\))?:", "cyan")
+    text.highlight_regex(rf"\b(?:{_COMMIT_TYPES})(?:\([^)]+\))?!?:", "cyan")
     text.highlight_regex(r"\(#\d+\)", "magenta")
     return text
 
@@ -45,8 +45,13 @@ def kv_grid(rows: Sequence[tuple[str | Text, str | Text]]) -> Table:
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="dim", justify="right")
     grid.add_column(style="default")
+    # Wrap plain strings so values like a GitHub description holding `[/x]` are not
+    # parsed as Rich markup, which would drop the text or raise MarkupError
     for label, value in rows:
-        grid.add_row(label, value)
+        grid.add_row(
+            Text(label) if isinstance(label, str) else label,
+            Text(value) if isinstance(value, str) else value,
+        )
     return grid
 
 

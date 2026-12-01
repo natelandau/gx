@@ -127,7 +127,7 @@ class TestStatusCommand:
 
         ctx = typer.Context(TyperCommand("status"))
         with pytest.raises(typer.Exit):
-            status(ctx=ctx, files=True, branches=True, show_all=False)
+            status(ctx=ctx, files=True, branches=True, show_all=False, verbose=0)
         captured = capsys.readouterr()
         assert "mutually exclusive" in captured.err.lower() or "cannot" in captured.err.lower()
 
@@ -147,7 +147,7 @@ class TestStatusEdgeCases:
         from gx.commands.status import status
 
         ctx = typer.Context(TyperCommand("status"))
-        status(ctx=ctx, files=True, branches=False, show_all=False)
+        status(ctx=ctx, files=True, branches=False, show_all=False, verbose=0)
 
         # Then
         captured = capsys.readouterr()
@@ -165,7 +165,7 @@ class TestStatusEdgeCases:
         from gx.commands.status import status
 
         ctx = typer.Context(TyperCommand("status"))
-        status(ctx=ctx, files=True, branches=False, show_all=False)
+        status(ctx=ctx, files=True, branches=False, show_all=False, verbose=0)
 
         # Then: should show file tree panel, no branch table
         captured = capsys.readouterr()
@@ -191,7 +191,7 @@ class TestStatusEdgeCases:
         from gx.commands.status import status
 
         ctx = typer.Context(TyperCommand("status"))
-        status(ctx=ctx, files=False, branches=True, show_all=False)
+        status(ctx=ctx, files=False, branches=True, show_all=False, verbose=0)
 
         # Then: should show branch table, no file tree
         captured = capsys.readouterr()

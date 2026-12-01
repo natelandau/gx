@@ -11,8 +11,10 @@ from rich.panel import Panel
 
 from gx.lib.branch import collect_branch_data
 from gx.lib.display import render_branch_panel
-from gx.lib.git import check_git_repo, git, repo_root
-from gx.lib.status_panel import StatusPanel, _info_text
+from gx.lib.git import check_git_repo, git, raise_on_error, repo_root
+from gx.lib.nclutils_logging import set_verbosity
+from gx.lib.options import VERBOSE_OPTION
+from gx.lib.status_panel import StatusPanel, info_text
 
 if TYPE_CHECKING:
     from rich.text import Text
@@ -69,6 +71,7 @@ def status(
     files: bool = FILES_OPTION,  # noqa: FBT001
     branches: bool = BRANCHES_OPTION,  # noqa: FBT001
     show_all: bool = ALL_OPTION,  # noqa: FBT001
+    verbose: int = VERBOSE_OPTION,
 ) -> None:
     """Show file changes and branch status for the current repository.
 
@@ -86,6 +89,8 @@ def status(
       gx status -b           Branch panel only
       gx status -a           Include inactive branches
     """
+    if verbose:
+        set_verbosity(verbose)
     check_git_repo()
 
     if files and branches:
@@ -95,10 +100,7 @@ def status(
     show_files = not branches
     show_branches = not files
 
-    porcelain_output = ""
-    result = git("status", "--porcelain")
-    if result.ok:
-        porcelain_output = result.stdout
+    porcelain_output = raise_on_error(git("status", "--porcelain")).stdout
 
     file_panel = None
     if show_files:
@@ -110,7 +112,7 @@ def status(
         branch_panel = render_branch_panel(rows)
 
     if file_panel is None and branch_panel is None:
-        pp.console().print(Panel(_info_text("Everything clean"), border_style="dim"))
+        pp.console().print(Panel(info_text("Everything clean"), border_style="dim"))
         return
 
     _print_status_output(file_panel, branch_panel)

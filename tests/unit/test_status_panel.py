@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+from rich.console import Console
 from rich.tree import Tree
 
 from gx.lib.status_panel import StatusPanel, _build_file_tree, _parse_porcelain
@@ -34,6 +36,19 @@ class TestParsePorcelain:
         result = _parse_porcelain(lines)
         assert result[0] == ("R ", "new_name.py")
 
+    @pytest.mark.parametrize(
+        ("line", "expected_path"),
+        [
+            ('?? "sp ace/notes.txt"', "sp ace/notes.txt"),
+            ('?? "r\\303\\251sum\\303\\251.txt"', "résumé.txt"),
+            ('R  "old name.py" -> "say \\"hi\\".py"', 'say "hi".py'),
+            ("?? plain.txt", "plain.txt"),
+        ],
+    )
+    def test_decodes_quoted_paths(self, line: str, expected_path: str):
+        """Verify paths git quotes are decoded to their on-disk names."""
+        assert _parse_porcelain(line)[0][1] == expected_path
+
 
 class TestBuildFileTree:
     """Tests for building the Rich Tree from parsed status entries."""
@@ -48,6 +63,22 @@ class TestBuildFileTree:
         tree = _build_file_tree(entries, "myrepo")
         assert tree is not None
         assert "myrepo" in str(tree.label)
+
+    def test_renders_bracketed_and_untracked_directories(self):
+        """Verify bracketed names render literally and an untracked directory is one named leaf."""
+        # Given
+        entries = [("??", "app/[slug]/"), ("??", "newdir/"), (" M", "my[dir]/f.py")]
+        console = Console(width=120, record=True)
+
+        # When
+        console.print(_build_file_tree(entries, "repo[x]"))
+        lines = console.export_text().splitlines()
+
+        # Then
+        assert "repo[x]" in lines[0]
+        assert any("[slug]/" in line and "??" in line for line in lines)
+        assert any("newdir/" in line and "??" in line for line in lines)
+        assert any(line.strip().endswith("my[dir]/") for line in lines)
 
     def test_empty_entries_returns_none(self):
         """Verify None returned for empty entry list."""
