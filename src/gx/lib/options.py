@@ -14,7 +14,7 @@ DRY_RUN_OPTION: bool = typer.Option(
     False,  # noqa: FBT003
     "--dry-run",
     "-n",
-    help="Show what would be done without making changes.",
+    help="Show what would be done without making changes. Fetches from the remote first so the preview is current.",
 )
 
 REBASE_OPTION: bool = typer.Option(

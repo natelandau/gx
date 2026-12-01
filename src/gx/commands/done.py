@@ -72,9 +72,10 @@ def _checkout_and_pull(target_branch: str) -> None:
             pp.error(f"Failed to checkout {target_branch}: {result.stderr}")
             raise typer.Exit(1)
 
-    _branch, remote, remote_branch = validate_branch()
+    # Name the target explicitly: dry run skips the checkout, so HEAD is still the feature branch
+    _branch, remote, remote_branch = validate_branch(target_branch)
     stashed = stash_if_dirty()
-    head_before = git("rev-parse", "HEAD")
+    head_before = git("rev-parse", target_branch)
 
     fetch_and_rebase(remote, remote_branch, stashed=stashed)
     update_submodules(stashed=stashed)
@@ -118,7 +119,12 @@ def _verify_merged(branch: str, target: str) -> None:
     # doesn't, and a successful gh check would make the fetch wasted work.
     if state is None:
         with pp.step("Refresh remote refs"):
-            git("fetch", "--prune", run_in_dry_run=True)
+            fetch_result = git("fetch", "--prune", run_in_dry_run=True)
+        if not fetch_result.ok:
+            pp.warning(
+                f"Could not refresh remote refs, so merge detection uses the last fetch: "
+                f"{fetch_result.stderr}"
+            )
         if branch in gone_branches() or branch in merged_branches(target):
             return
 

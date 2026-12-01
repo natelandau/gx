@@ -17,7 +17,7 @@ from rich.prompt import Prompt
 from gx.lib.branch import is_remote_ref, upstream_ref_name
 from gx.lib.config import config
 from gx.lib.display import commit_text
-from gx.lib.git import git
+from gx.lib.git import get_dry_run, git
 from gx.lib.workspace import rollback
 
 
@@ -305,18 +305,25 @@ def reconcile_divergence(  # noqa: PLR0913
     execute_reconcile(strategy, target_ref, stashed=stashed)
 
 
-def validate_branch() -> tuple[str, str, str]:
-    """Validate branch state and return (branch, remote, remote_branch).
+def validate_branch(branch: str | None = None) -> tuple[str, str, str]:
+    """Validate a branch's upstream so a sync knows where to fetch and rebase from.
+
+    Args:
+        branch: The branch to validate. Defaults to None, which validates the current branch.
+
+    Returns:
+        tuple[str, str, str]: The branch, its upstream remote, and the upstream branch name.
 
     Raises:
-        typer.Exit: If the branch is detached or has no upstream configured.
+        typer.Exit: If HEAD is detached when no branch is given, or the branch has no upstream configured.
     """
-    branch = current_branch()
     if branch is None:
-        pp.error("Cannot sync - HEAD is detached.")
-        raise typer.Exit(1)
+        branch = current_branch()
+        if branch is None:
+            pp.error("Cannot sync - HEAD is detached.")
+            raise typer.Exit(1)
 
-    tracking = tracking_branch()
+    tracking = tracking_branch(branch)
     if tracking is None:
         pp.error(f"Branch '{branch}' has no upstream tracking branch configured.")
         raise typer.Exit(1)
@@ -336,6 +343,7 @@ def fetch_and_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
     with pp.step(f"Fetch from {remote}"):
         result = git("fetch", remote, run_in_dry_run=True)
         if not result.ok:
+            pp.error(f"Failed to fetch from {remote}: {result.stderr}")
             rollback(stashed=stashed)
 
     upstream_ref = upstream_ref_name(remote, remote_branch)
@@ -374,12 +382,13 @@ def print_pull_summary(head_before: str, remote: str, remote_branch: str) -> Non
         pp.success("Already up to date")
         return
 
+    verb = "Would pull" if get_dry_run() else "Pull"
     log_result = git("log", "--oneline", f"{head_before}..{upstream_ref}")
     if log_result.ok and log_result.stdout:
         commits = log_result.stdout.splitlines()
         pp.success(
-            f"Pull {len(commits)} new commit(s) from {upstream_ref}",
+            f"{verb} {len(commits)} new commit(s) from {upstream_ref}",
             details=[commit_text(c) for c in commits],
         )
     else:
-        pp.success("Pull complete")
+        pp.success(f"Would pull from {upstream_ref}" if get_dry_run() else "Pull complete")
