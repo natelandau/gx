@@ -45,7 +45,6 @@ def callback(
         "--version",
         "-V",
         callback=_version_callback,
-        is_flag=True,
         expose_value=False,
         is_eager=True,
         help="Show version and exit.",

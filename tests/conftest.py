@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import uuid
 from typing import TYPE_CHECKING
 
-import pytest
-from nclutils.pp.constants import Verbosity
+# gx reads its config file and GX_* overrides once, at import, so the developer's own settings
+# must be hidden before any gx module loads. No config file can exist under /dev/null.
+os.environ["XDG_CONFIG_HOME"] = os.devnull
+for _var in [name for name in os.environ if name.startswith("GX_")]:
+    del os.environ[_var]
 
-from gx.lib.git import set_dry_run
-from gx.lib.nclutils_logging import set_verbosity
+import pytest  # noqa: E402
+from nclutils.pp.constants import Verbosity  # noqa: E402
+
+from gx.lib.git import set_dry_run  # noqa: E402
+from gx.lib.nclutils_logging import set_verbosity  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

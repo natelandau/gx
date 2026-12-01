@@ -150,6 +150,8 @@ src/gx/
 
 - `tests/integration/` used for testing the CLI
 - `tests/unit/` used for testing the underlying functionality of the package
+- Tests run in parallel (pytest-xdist) and in random order (pytest-randomly). Every test must pass alone and in any order. The seed is printed in the run header. Reproduce an order with `uv run duty test --randomly-seed=<seed>`, or `--randomly-seed=last` for the previous run.
+- `tests/conftest.py` hides the developer's gx config file and `GX_*` variables before any gx module loads, because gx reads its config once at import. Set config in a test with `monkeypatch.setattr` on the `config` object or on `CONFIG_DIR`.
 
 ## Conventions
 

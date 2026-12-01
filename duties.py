@@ -133,9 +133,6 @@ def test(ctx: Context, *cli_args: str) -> None:
     cmd = [
         "pytest",
         "tests/",
-        "-c",
-        "pyproject.toml",
-        "--color=yes",
         "--cov",
         "--cov-config=pyproject.toml",
         "--cov-report=xml",
