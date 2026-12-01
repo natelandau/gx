@@ -9,13 +9,17 @@ from typer.testing import CliRunner
 
 from gx.cli import app
 from gx.commands.integrate import _resolve_target
+from gx.lib.git import git
 from tests.conftest import (
+    _run_git,
     checkout_tmp_branch,
     create_tmp_branch,
     create_tmp_commit,
     create_tmp_divergence,
+    delete_tmp_remote_branch,
     detach_tmp_head,
     make_tmp_dirty,
+    push_tmp_branch,
 )
 
 if TYPE_CHECKING:
@@ -105,8 +109,9 @@ class TestIntegrateIntegration:
         create_tmp_divergence(tmp_git_repo, "feature")
         # When integrating in dry-run
         result = runner.invoke(app, ["integrate", "--rebase", "-n", "main"])
-        # Then it succeeds without error
+        # Then it succeeds without claiming the work was done
         assert result.exit_code == 0
+        assert "Integrated" not in result.output
 
     def test_integrate_merge_conflict_left_in_progress(self, tmp_git_repo: Path) -> None:
         """Verify a conflicting merge prints resolution steps and stays in progress."""
@@ -252,3 +257,33 @@ class TestIntegrateIntegration:
         # Then it succeeds and indicates nothing to integrate
         assert result.exit_code == 0
         assert "nothing to integrate" in result.output.lower()
+
+    def test_integrate_with_deleted_upstream(self, tmp_git_repo: Path) -> None:
+        """Verify integrate succeeds on a branch whose upstream was deleted on the remote."""
+        # Given a pushed feature branch whose remote branch was deleted and pruned
+        create_tmp_branch(tmp_git_repo, "feat/gone")
+        push_tmp_branch(tmp_git_repo)
+        delete_tmp_remote_branch(tmp_git_repo, "feat/gone")
+        checkout_tmp_branch(tmp_git_repo, "main")
+        create_tmp_commit(tmp_git_repo, "new on main")
+        checkout_tmp_branch(tmp_git_repo, "feat/gone")
+
+        # When
+        result = runner.invoke(app, ["integrate", "main"])
+
+        # Then
+        assert result.exit_code == 0
+        assert git("rev-parse", "HEAD").stdout == git("rev-parse", "main").stdout
+
+    def test_integrate_into_branch_with_no_commits(self, tmp_git_repo: Path) -> None:
+        """Verify integrate fast-forwards a branch that has no commits yet."""
+        # Given an unborn branch
+        _run_git("checkout", "--orphan", "fresh", cwd=tmp_git_repo)
+        _run_git("rm", "-rfq", ".", cwd=tmp_git_repo)
+
+        # When
+        result = runner.invoke(app, ["integrate", "main"])
+
+        # Then
+        assert result.exit_code == 0
+        assert git("rev-parse", "HEAD").stdout == git("rev-parse", "main").stdout

@@ -73,7 +73,9 @@ class TestPullStash:
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=True)
         mocker.patch("gx.lib.workspace.has_submodules", autospec=True, return_value=False)
         mock_git.side_effect = [
+            _ok(),  # rev-parse refs/stash (before)
             _ok(),  # stash --include-untracked
+            _ok(stdout="stash1"),  # rev-parse refs/stash (after)
             _ok(stdout="abc123"),  # rev-parse HEAD (before)
             _ok(),  # fetch
             _ok(),  # pull --rebase
@@ -135,7 +137,9 @@ class TestPullStash:
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=True)
         mocker.patch("gx.lib.workspace.has_submodules", autospec=True, return_value=False)
         mock_git.side_effect = [
+            _ok(),  # rev-parse refs/stash (before)
             _ok(),  # stash --include-untracked
+            _ok(stdout="stash1"),  # rev-parse refs/stash (after)
             _ok(stdout="abc123"),  # rev-parse HEAD (before)
             _ok(),  # fetch
             _ok(),  # pull --rebase
@@ -167,7 +171,9 @@ class TestPullFetchAndRebase:
         # Given
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=True)
         mock_git.side_effect = [
+            _ok(),  # rev-parse refs/stash (before)
             _ok(),  # stash --include-untracked
+            _ok(stdout="stash1"),  # rev-parse refs/stash (after)
             _ok(stdout="abc123"),  # rev-parse HEAD (before)
             _fail(),  # fetch fails
             _ok(),  # stash pop (rollback)
@@ -196,7 +202,7 @@ class TestPullFetchAndRebase:
         """Verify error message when pull --rebase fails on clean tree."""
         # Given
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=False)
-        mocker.patch("gx.commands.pull.is_rebase_in_progress", autospec=True, return_value=False)
+        mocker.patch("gx.lib.sync.is_rebase_in_progress", autospec=True, return_value=False)
         mock_git.side_effect = [
             _ok(stdout="abc123"),  # rev-parse HEAD (before)
             _ok(),  # fetch
@@ -225,7 +231,7 @@ class TestPullFetchAndRebase:
         """Verify rebase conflict guidance is shown when rebase is in progress."""
         # Given
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=False)
-        mocker.patch("gx.commands.pull.is_rebase_in_progress", autospec=True, return_value=True)
+        mocker.patch("gx.lib.sync.is_rebase_in_progress", autospec=True, return_value=True)
         mock_git.side_effect = [
             _ok(stdout="abc123"),  # rev-parse HEAD (before)
             _ok(),  # fetch
@@ -255,9 +261,11 @@ class TestPullFetchAndRebase:
         """Verify a rebase conflict on a stashed tree leaves the stash and warns."""
         # Given a dirty tree (so pull stashes) and a rebase that conflicts
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=True)
-        mocker.patch("gx.commands.pull.is_rebase_in_progress", autospec=True, return_value=True)
+        mocker.patch("gx.lib.sync.is_rebase_in_progress", autospec=True, return_value=True)
         mock_git.side_effect = [
+            _ok(),  # rev-parse refs/stash (before)
             _ok(),  # stash --include-untracked
+            _ok(stdout="stash1"),  # rev-parse refs/stash (after)
             _ok(stdout="abc123"),  # rev-parse HEAD (before)
             _ok(),  # fetch
             _fail(),  # pull --rebase fails with a conflict
@@ -450,6 +458,7 @@ class TestPullDryRun:
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=True)
         mocker.patch("gx.lib.workspace.has_submodules", autospec=True, return_value=False)
         mock_git.side_effect = [
+            _ok(),  # rev-parse refs/stash (before)
             _ok(),  # stash --include-untracked
             _ok(stdout="abc123"),  # rev-parse HEAD (before)
             _ok(),  # fetch
@@ -463,7 +472,7 @@ class TestPullDryRun:
         pull(ctx=ctx, verbose=0, dry_run=True, rebase=False, merge=False, ff_only=False)
 
         # Then
-        assert mock_git.call_count == 6
+        assert mock_git.call_count == 7
         call_args = [c.args for c in mock_git.call_args_list]
         assert ("stash", "--include-untracked") in call_args
         assert ("fetch", "origin") in call_args

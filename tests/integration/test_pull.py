@@ -5,7 +5,16 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from gx.cli import app
-from tests.conftest import create_tmp_commit, make_tmp_dirty, push_tmp_remote_commit
+from gx.lib.git import git
+from tests.conftest import (
+    _run_git,
+    create_tmp_branch,
+    create_tmp_commit,
+    delete_tmp_remote_branch,
+    make_tmp_dirty,
+    push_tmp_branch,
+    push_tmp_remote_commit,
+)
 
 runner = CliRunner()
 
@@ -25,6 +34,47 @@ class TestPullIntegration:
         result = runner.invoke(app, ["pull"])
         assert result.exit_code == 0
         assert "Already up to date" in result.output
+
+    def test_pull_with_only_local_commits_is_up_to_date(self, tmp_git_repo: Path) -> None:
+        """Verify a branch that is only ahead of its upstream reports nothing pulled."""
+        create_tmp_commit(tmp_git_repo, "local only")
+        result = runner.invoke(app, ["pull"])
+        assert result.exit_code == 0
+        assert "Already up to date" in result.output
+
+    def test_pull_deleted_upstream_errors_and_restores_stash(self, tmp_git_repo: Path) -> None:
+        """Verify pull explains a deleted upstream and puts stashed changes back."""
+        # Given a dirty branch whose upstream was deleted on the remote and pruned
+        create_tmp_branch(tmp_git_repo, "feat/gone")
+        create_tmp_commit(tmp_git_repo, "work")
+        push_tmp_branch(tmp_git_repo)
+        delete_tmp_remote_branch(tmp_git_repo, "feat/gone")
+        make_tmp_dirty(tmp_git_repo)
+
+        # When
+        result = runner.invoke(app, ["pull"])
+
+        # Then
+        assert result.exit_code == 1
+        assert "does not exist" in result.output
+        assert (tmp_git_repo / "dirty.txt").exists()
+
+    def test_pull_into_branch_with_no_commits(self, tmp_git_repo: Path) -> None:
+        """Verify pull fills a branch that has no commits yet from its upstream."""
+        # Given an unborn branch that tracks origin/main, as a clone of an empty repo has
+        _run_git("checkout", "--orphan", "fresh", cwd=tmp_git_repo)
+        _run_git("rm", "-rfq", ".", cwd=tmp_git_repo)
+        _run_git("config", "branch.fresh.remote", "origin", cwd=tmp_git_repo)
+        _run_git("config", "branch.fresh.merge", "refs/heads/main", cwd=tmp_git_repo)
+        # A fresh clone has no index file yet, and git refuses to pull into an unborn branch with one
+        (tmp_git_repo / ".git" / "index").unlink()
+
+        # When
+        result = runner.invoke(app, ["pull"])
+
+        # Then
+        assert result.exit_code == 0
+        assert git("rev-parse", "HEAD").stdout == git("rev-parse", "origin/main").stdout
 
     def test_pull_stashes_dirty_tree(self, tmp_git_repo: Path) -> None:
         """Verify pull stashes and restores dirty working tree."""

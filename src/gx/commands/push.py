@@ -64,6 +64,23 @@ def _resolve_push_target(branch: str) -> tuple[str, str]:
     return (config.remote_name, branch)
 
 
+def _confirm_default_push(default: str) -> bool:
+    """Ask before pushing to the default branch, so a stray push to main needs a yes.
+
+    Args:
+        default: The repository's default branch.
+
+    Returns:
+        bool: True when the user confirms. False when they decline or stdin is closed,
+            as in a non-interactive run.
+    """
+    try:
+        return Confirm.ask(f"You're about to push directly to {default}. Continue?")
+    except EOFError:
+        pp.warning(f"No confirmation could be read to push to {default}. Pass --force to skip it.")
+        return False
+
+
 def _warn_dirty_tree() -> None:
     """Print a warning about uncommitted changes that won't be pushed."""
     modified, untracked = _count_dirty_files()
@@ -260,20 +277,18 @@ def push(
     _warn_dirty_tree()
 
     default = default_branch()
-    if (
-        not force
-        and branch == default
-        and not Confirm.ask(f"You're about to push directly to {default}. Continue?")
-    ):
+    remote, remote_branch = _resolve_push_target(branch)
+
+    if not force and default in {branch, remote_branch} and not _confirm_default_push(default):
         pp.info("Cancelled push")
         raise typer.Exit(0)
-
-    remote, remote_branch = _resolve_push_target(branch)
 
     remote_ref_result = git("rev-parse", f"{remote}/{remote_branch}")
     remote_ref_before = remote_ref_result.stdout if remote_ref_result.ok else None
 
-    push_args = ["push", "--set-upstream", remote, remote_branch]
+    # A bare `remote_branch` refspec pushes the local branch of that name, not the current one
+    refspec = branch if branch == remote_branch else f"{branch}:{remote_branch}"
+    push_args = ["push", "--set-upstream", remote, refspec]
     if force:
         push_args.append("--force-with-lease")
     if tags:

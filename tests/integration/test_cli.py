@@ -2,13 +2,14 @@
 
 import logging
 
+import pytest
 from nclutils import pp
 from typer.testing import CliRunner
 
 from gx import __version__
 from gx.cli import app
 from gx.lib.git import get_dry_run
-from tests.conftest import create_tmp_branch, create_tmp_commit
+from tests.conftest import _run_git, create_tmp_branch, create_tmp_commit
 
 runner = CliRunner()
 
@@ -40,9 +41,10 @@ class TestVerbosityFlag:
         assert result.exit_code == 0
         assert pp.get_default().verbosity.value == 1
 
-    def test_v_after_subcommand(self, tmp_git_repo):
+    @pytest.mark.parametrize("args", [["pull", "-v", "-n"], ["status", "-v"]])
+    def test_v_after_subcommand(self, tmp_git_repo, args):
         """Verify -v works after the subcommand name."""
-        result = runner.invoke(app, ["pull", "-v", "-n"])
+        result = runner.invoke(app, args)
         assert result.exit_code == 0
         assert pp.get_default().verbosity.value == 1
         assert logging.getLogger("nclutils").level == logging.DEBUG
@@ -121,6 +123,26 @@ class TestDryRunFlag:
         result = runner.invoke(app, ["clean", "--dry-run"])
         assert result.exit_code == 0
         assert get_dry_run() is True
+
+
+@pytest.mark.parametrize(
+    "args", [["status"], ["info"], ["clean", "-n"], ["done", "-n"], ["done", "-f"]]
+)
+def test_default_branch_without_local_branch(tmp_git_repo, mocker, args):
+    """Verify commands compare against the remote default branch when no local copy exists."""
+    # Given origin/HEAD names main, and the local main branch was deleted
+    mocker.patch("gx.commands.done.Confirm.ask", autospec=True, return_value=True)
+    mocker.patch("gx.commands.done.pr_state", autospec=True, return_value=None)
+    _run_git("remote", "set-head", "origin", "main", cwd=tmp_git_repo)
+    create_tmp_branch(tmp_git_repo, "feat/work")
+    create_tmp_commit(tmp_git_repo, "work")
+    _run_git("branch", "-D", "main", cwd=tmp_git_repo)
+
+    # When
+    result = runner.invoke(app, args)
+
+    # Then
+    assert result.exit_code == 0, result.output
 
 
 def test_integrate_registered() -> None:
