@@ -40,7 +40,7 @@ gx feat          # create feat/1 from the newest main and switch to it
 # ...edit files and commit...
 gx push          # push feat/1 to origin and set it to track origin/feat/1
 # ...open a pull request; it merges...
-gx done          # switch to main, pull, and delete feat/1
+gx done          # switch to main, delete feat/1, and pull
 ```
 
 Run `gx` with no command inside a repository to see the dashboard.
@@ -134,7 +134,7 @@ gx feat -w ui    # create feat/ui in a worktree at .worktrees/feat/ui
 gx feat -L       # branch from your local default branch, with no fetch
 ```
 
-gx fetches the default branch from the remote first, so the branch starts at the newest remote commit. Use `-L` to start from your local default branch instead, for example to include commits that you did not push.
+gx fetches the default branch from the remote first, so the branch starts at the newest remote commit. If the repository has no remote with the configured name, gx starts from your local default branch. Use `-L` to start from your local default branch instead, for example to include commits that you did not push.
 
 With `-w`, gx creates the branch in its own worktree, so you can work on two branches at the same time without a stash. If the worktree folder is inside the repository, it must be in `.gitignore`. If it is not, gx stops with an error.
 
@@ -224,7 +224,7 @@ gx clean -n      # show what gx will delete
 
 ### gx done
 
-Run `gx done` after your pull request merges. gx switches to the default branch, pulls it, and deletes the branch you were on.
+Run `gx done` after your pull request merges. gx switches to the default branch, deletes the branch you were on, and pulls the default branch.
 
 ```sh
 gx done          # clean up after a merged pull request
@@ -253,11 +253,11 @@ These options apply to all commands:
 | `-h`, `--help`    | Show help for gx or for a command.                                                                                                                                 |
 | `-V`, `--version` | Show the gx version.                                                                                                                                               |
 
-You can put `-v` before or after the command: `gx -v push` and `gx push -v` do the same. For `gx status`, put it before the command.
+You can put `-v` before or after the command: `gx -v push` and `gx push -v` do the same.
 
 ## Configuration
 
-gx needs no configuration. To change its defaults, create `~/.config/gx/config.toml`. If `XDG_CONFIG_HOME` is set, gx reads `$XDG_CONFIG_HOME/gx/config.toml` instead.
+gx needs no configuration. To change its defaults, create `~/.config/gx/config.toml`. If `XDG_CONFIG_HOME` is set to an absolute path, gx reads `$XDG_CONFIG_HOME/gx/config.toml` instead.
 
 Every key is optional. This example shows every key with its default value:
 
@@ -270,7 +270,7 @@ protected = ["main", "master", "develop"]  # branches that gx clean never delete
 directory = ".worktrees"                   # base folder for worktrees
 
 [remote]
-name = "origin"                            # remote for gx feat and a first gx push
+name = "origin"                            # remote for gx feat, a first gx push, and pull request lookups
 
 [display]
 nerd_font = true                           # Nerd Font icons for remote branches
@@ -284,12 +284,10 @@ strategy = "ask"                           # ask, rebase, merge, or ff-only
 
 `worktree.directory` can be a relative or an absolute path:
 
-- gx resolves a relative path, such as `.worktrees`, from the top folder of the current worktree.
+- gx resolves a relative path, such as `.worktrees`, from the top folder of the main checkout, also when you run gx from a linked worktree.
 - gx uses an absolute path, such as `~/worktrees`, as it is.
 
 A worktree folder inside the repository must be in `.gitignore`.
-
-> **Note:** If you run `gx feat -w` from inside a worktree, a relative path resolves from that worktree. The new worktree is then inside the current one.
 
 ### Integration strategy
 
