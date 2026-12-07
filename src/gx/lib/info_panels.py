@@ -14,7 +14,6 @@ Usage:
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,7 +24,7 @@ from rich.table import Table
 from rich.text import Text
 
 from gx.constants import GH_TIMEOUT
-from gx.lib.display import kv_grid
+from gx.lib.display import format_age, kv_grid
 from gx.lib.git import git
 from gx.lib.github import gh_available, is_github_remote
 from gx.lib.worktree import list_worktrees, missing_worktrees, read_worktree_entries
@@ -34,9 +33,6 @@ if TYPE_CHECKING:
     from nclutils.git import Remote
 
 _BYTES_PER_UNIT = 1024
-_SECONDS_PER_MINUTE = 60
-_SECONDS_PER_HOUR = 3600
-_SECONDS_PER_DAY = 86400
 
 
 def _human_size(size_bytes: int) -> str:
@@ -96,17 +92,7 @@ def _last_fetch_time(fetch_heads: list[Path]) -> str:
     if not mtimes:
         return "Never"
 
-    now = datetime.now(tz=UTC).timestamp()
-    # Clamp so a FETCH_HEAD stamped in the future by clock skew reads as now
-    elapsed = max(0, int(now - max(mtimes)))
-
-    if elapsed < _SECONDS_PER_MINUTE:
-        return f"{elapsed}s ago"
-    if elapsed < _SECONDS_PER_HOUR:
-        return f"{elapsed // _SECONDS_PER_MINUTE}m ago"
-    if elapsed < _SECONDS_PER_DAY:
-        return f"{elapsed // _SECONDS_PER_HOUR}h ago"
-    return f"{elapsed // _SECONDS_PER_DAY}d ago"
+    return format_age(max(mtimes))
 
 
 def _submodule_count(root: Path) -> int:
