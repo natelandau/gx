@@ -1,3 +1,10 @@
+## v0.14.0 (2026-12-06)
+
+### Feat
+
+- **update**: add gx update for many repositories (#44)
+- **status**: add main, merged, and age to the branch table (#43)
+
 ## v0.13.0 (2026-12-01)
 
 ### Feat
