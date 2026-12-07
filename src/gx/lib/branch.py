@@ -116,7 +116,7 @@ def is_remote_ref(ref: str) -> bool:
     return remote_for_ref(ref) is not None
 
 
-def ref_exists(ref: str) -> bool:
+def ref_exists(ref: str, *, repo: Path | None = None) -> bool:
     """Report whether a ref resolves to a commit, so callers can skip queries that would fail.
 
     An upstream that was deleted on the remote and pruned, or a local branch
@@ -124,8 +124,9 @@ def ref_exists(ref: str) -> bool:
 
     Args:
         ref: The ref name to test, such as `origin/main`.
+        repo: Repository to check. Defaults to None, which uses the current folder.
     """
-    return git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").ok
+    return git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", cwd=repo).ok
 
 
 def comparison_ref(branch: str) -> str:
@@ -148,15 +149,18 @@ def comparison_ref(branch: str) -> str:
     return remote_ref if ref_exists(remote_ref) else branch
 
 
-def has_commits() -> bool:
+def has_commits(*, repo: Path | None = None) -> bool:
     """Report whether the repository has at least one commit.
 
     A freshly ``git init``'d repo has an unborn HEAD: the checked-out branch ref
     exists in name only and resolves to no commit object. Callers use this to
     skip commit-dependent queries (``git branch --merged``, ahead/behind counts)
     that abort with "malformed object name" against such a ref.
+
+    Args:
+        repo: Repository to check. Defaults to None, which uses the current folder.
     """
-    return ref_exists("HEAD")
+    return ref_exists("HEAD", repo=repo)
 
 
 @dataclass(frozen=True)
