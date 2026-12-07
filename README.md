@@ -63,7 +63,7 @@ Every command accepts `-h` for help. The commands that change the repository (`f
 
 ### gx info
 
-`gx info` shows panels for the repository, its branches, the working tree, and the recent commits. If you run `gx` with no command inside a repository, gx shows this dashboard.
+`gx info` shows panels for the repository, its branches, the working tree, and the recent commits. The branches panel is the same table that [`gx status`](#gx-status) shows. If you run `gx` with no command inside a repository, gx shows this dashboard.
 
 ```sh
 gx info
@@ -80,7 +80,15 @@ In a repository with no commits, the dashboard shows the repository panel and "N
 
 ### gx status
 
-`gx status` shows a colored file tree of your uncommitted changes and a table of active branches. The table shows the commits ahead of and behind each upstream, the changed files, and the stashes for each branch.
+`gx status` shows a colored file tree of your uncommitted changes and a table of active branches. The table has one row for each branch:
+
+| Column  | Shows                                                                                                                                           |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| branch  | The branch name. `*` marks the current branch, and `[wt]` marks a branch in a worktree.                                                         |
+| main    | Commits ahead of (`↑`) and behind (`↓`) the default branch. The header shows the name of the default branch.                                    |
+| remote  | Commits ahead of and behind the upstream. `✓` means the branch matches its upstream, `gone` means the upstream was deleted, and `none` means the branch has no upstream. |
+| changes | Staged (`+`), modified (`~`), conflicted (`!`), and untracked (`?`) files, then stashes (`≡`). A branch with no changes that is fully merged into the default branch shows `merged`. |
+| updated | The age of the last commit on the branch.                                                                                                       |
 
 ```sh
 gx status        # file tree and branch table

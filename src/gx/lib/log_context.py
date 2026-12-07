@@ -254,6 +254,7 @@ class BranchRefs:
     current: str | None
     head_sha: str | None
     tracking: Mapping[str, Tracking] = field(default_factory=dict)
+    commit_times: Mapping[str, int] = field(default_factory=dict)
 
 
 def parse_track(track: str) -> tuple[int, int, bool]:
@@ -279,24 +280,27 @@ def read_branch_refs() -> BranchRefs:
 
     Returns:
         The branch tips by name, the current branch name (None when detached),
-        the HEAD sha (None when HEAD is unborn), and tracking for branches with an upstream.
+        the HEAD sha (None when HEAD is unborn), tracking for branches with an upstream,
+        and each branch's last commit time as a Unix timestamp.
     """
     # lstrip=2 drops `refs/heads/`; `:short` would yield `heads/x` when a tag shares the name.
     result = git(
         "for-each-ref",
         "--format=%(HEAD)%1f%(refname:lstrip=2)%1f%(objectname)"
-        "%1f%(upstream)%1f%(upstream:lstrip=2)%1f%(upstream:track)",
+        "%1f%(upstream)%1f%(upstream:lstrip=2)%1f%(upstream:track)%1f%(committerdate:unix)",
         "refs/heads",
     )
     if not result.ok:
-        pp.debug(f"git for-each-ref failed, branch colors unavailable: {result.stderr}")
+        pp.debug(f"git for-each-ref failed, branch data unavailable: {result.stderr}")
     tips: dict[str, str] = {}
     tracking: dict[str, Tracking] = {}
+    commit_times: dict[str, int] = {}
     current: str | None = None
     head_sha: str | None = None
     for line in result.stdout.splitlines() if result.ok else []:
-        marker, name, sha, upstream_ref, upstream, track = line.split("\x1f")
+        marker, name, sha, upstream_ref, upstream, track, commit_time = line.split("\x1f")
         tips[name] = sha
+        commit_times[name] = int(commit_time)
         if marker == "*":
             current, head_sha = name, sha
         if upstream_ref:
@@ -311,7 +315,13 @@ def read_branch_refs() -> BranchRefs:
     if current is None:
         head = git("rev-parse", "--verify", "--quiet", "HEAD")
         head_sha = head.stdout if head.ok and head.stdout else None
-    return BranchRefs(tips=tips, current=current, head_sha=head_sha, tracking=tracking)
+    return BranchRefs(
+        tips=tips,
+        current=current,
+        head_sha=head_sha,
+        tracking=tracking,
+        commit_times=commit_times,
+    )
 
 
 def read_unpushed(

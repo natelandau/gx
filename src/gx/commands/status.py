@@ -75,12 +75,12 @@ def status(
 ) -> None:
     """Show file changes and branch status for the current repository.
 
-    Displays a two-panel view: a color-coded file tree for the current branch and a branch panel with ahead/behind counts, file metrics, and stash indicators.
+    Displays a two-panel view: a color-coded file tree for the current branch and a table of branches.
 
     [bold]Panels:[/bold]
 
     - [bold]File tree[/bold] - changed files on the current branch, with git status codes
-    - [bold]Branches[/bold] - all active branches with ahead/behind, file counts, stashes
+    - [bold]Branches[/bold] - active branches with commits ahead/behind the default branch and the upstream, changed files, stashes, and last-commit age
 
     [bold]Examples:[/bold]
 

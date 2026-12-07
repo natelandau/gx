@@ -65,7 +65,7 @@ class TestCleanIntegration:
         assert "feat/old" in result.output
 
         # Branch should still exist
-        from gx.lib.branch import all_local_branches
+        from nclutils.git import all_local_branches
 
         assert "feat/old" in all_local_branches()
 
@@ -147,7 +147,7 @@ class TestCleanSafety:
         result = runner.invoke(app, ["clean", "-y"])
 
         # Then
-        from gx.lib.branch import all_local_branches
+        from nclutils.git import all_local_branches
 
         assert result.exit_code == 0, result.output
         assert "feat/merged-wt" not in all_local_branches()

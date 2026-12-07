@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import time
 
-from rich.panel import Panel
-
-if TYPE_CHECKING:
-    from pathlib import Path
+import pytest
+from rich.console import Console, RenderableType
 from rich.text import Text
 
 from gx.lib.branch import BranchRow
-from gx.lib.display import kv_grid, render_branch_panel, render_working_tree_panel
+from gx.lib.display import format_age, kv_grid, render_branch_panel, render_working_tree_panel
+
+_TWO_HOURS_AGO = int(time.time()) - 2 * 3600
 
 
 def _branch_row(
@@ -28,8 +28,10 @@ def _branch_row(
     stashes: int = 0,
     is_current: bool = False,  # noqa: FBT002
     is_worktree: bool = False,  # noqa: FBT002
-    worktree_path: Path | None = None,
     tracking_ref: str | None = None,
+    upstream_gone: bool = False,  # noqa: FBT002
+    is_merged: bool = False,  # noqa: FBT002
+    last_commit_time: int | None = _TWO_HOURS_AGO,
 ) -> BranchRow:
     """Build a BranchRow for testing."""
     return BranchRow(
@@ -46,9 +48,52 @@ def _branch_row(
         stashes=stashes,
         is_current=is_current,
         is_worktree=is_worktree,
-        worktree_path=worktree_path,
         tracking_ref=tracking_ref,
+        upstream_gone=upstream_gone,
+        is_merged=is_merged,
+        last_commit_time=last_commit_time,
     )
+
+
+def _to_text(renderable: RenderableType, width: int = 120) -> str:
+    """Render a Rich renderable to plain text at the given terminal width."""
+    console = Console(width=width, record=True, no_color=True, highlight=False)
+    console.print(renderable)
+    return console.export_text()
+
+
+def _render(rows: list[BranchRow], width: int = 120) -> str:
+    """Render the branch panel to plain text at the given terminal width."""
+    panel = render_branch_panel(rows)
+    assert panel is not None
+    return _to_text(panel, width=width)
+
+
+def _branch_line(output: str, branch: str) -> str:
+    """Return the panel line for one branch, without the border and marker."""
+    line = next(line for line in output.splitlines() if branch in line)
+    return line.strip("│ *")
+
+
+class TestFormatAge:
+    """Tests for format_age."""
+
+    @pytest.mark.parametrize(
+        ("elapsed", "expected"),
+        [
+            (-30, "0s ago"),
+            (45, "45s ago"),
+            (90, "1m ago"),
+            (3 * 3600, "3h ago"),
+            (5 * 86400, "5d ago"),
+            (75 * 86400, "2mo ago"),
+            (800 * 86400, "2y ago"),
+        ],
+    )
+    def test_picks_the_coarsest_unit(self, elapsed, expected):
+        """Verify the age uses the largest unit that fits and clamps future times to now."""
+        now = 1_800_000_000
+        assert format_age(now - elapsed, now=now) == expected
 
 
 class TestKvGrid:
@@ -104,227 +149,109 @@ class TestRenderBranchPanel:
 
     def test_returns_none_for_empty_rows(self):
         """Verify None is returned when no branch rows are provided."""
-        result = render_branch_panel([])
-        assert result is None
+        assert render_branch_panel([]) is None
 
-    def test_returns_panel_with_branches(self):
-        """Verify a Panel is returned when branch rows are provided."""
-        rows = [_branch_row(branch="feat/login", ahead_target=1)]
-        result = render_branch_panel(rows)
-        assert isinstance(result, Panel)
-
-    def test_panel_title_is_branches(self):
-        """Verify the panel title is 'Branches'."""
-        rows = [_branch_row(branch="feat/login")]
-        result = render_branch_panel(rows)
-        assert result is not None
-        assert result.title == "Branches"
-
-    def test_current_branch_marker(self):
-        """Verify current branch has asterisk marker in rendered output."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        rows = [_branch_row(branch="feat/current", is_current=True)]
-        panel = render_branch_panel(rows)
-        assert panel is not None
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "*" in output
-        assert "feat/current" in output
-
-    def test_non_current_branch_no_marker(self):
-        """Verify non-current branch does not have asterisk marker."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        rows = [_branch_row(branch="feat/other", is_current=False)]
-        panel = render_branch_panel(rows)
-        assert panel is not None
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
+    def test_marks_only_the_current_branch(self):
+        """Verify every branch is listed and only the current one has the * marker."""
+        output = _render(
+            [_branch_row(branch="feat/current", is_current=True), _branch_row(branch="feat/other")]
+        )
+        assert "* feat/current" in output
+        assert "* feat/other" not in output
         assert "feat/other" in output
 
-    def test_ahead_behind_arrows(self):
-        """Verify ahead/behind counts appear as ↑N ↓N arrows."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        rows = [_branch_row(branch="feat/x", ahead_remote=3, behind_remote=1)]
-        panel = render_branch_panel(rows)
-        assert panel is not None
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "↑3" in output
-        assert "↓1" in output
-
-    def test_file_count_sigils(self):
-        """Verify file counts appear as +N ~N !N ?N sigils."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        rows = [_branch_row(branch="feat/dirty", staged=2, modified=1, unmerged=0, untracked=3)]
-        panel = render_branch_panel(rows)
-        assert panel is not None
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "+2" in output
-        assert "~1" in output
-        assert "?3" in output
-
-    def test_stash_indicator(self):
-        """Verify stash count appears as ≡N."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        rows = [_branch_row(branch="feat/stashed", stashes=2)]
-        panel = render_branch_panel(rows)
-        assert panel is not None
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "≡2" in output
-
-    def test_no_stash_indicator_when_zero(self):
-        """Verify stash column is empty when stash count is zero."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        rows = [_branch_row(branch="feat/clean", stashes=0)]
-        panel = render_branch_panel(rows)
-        assert panel is not None
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "≡" not in output
-
-    def test_tracking_ref_shown(self):
-        """Verify the tracking ref appears in the panel output."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        rows = [_branch_row(branch="feat/tracked", tracking_ref="origin/feat/tracked")]
-        panel = render_branch_panel(rows)
-        assert panel is not None
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "origin/feat/tracked" in output
-
-    def test_multiple_branches_in_panel(self):
-        """Verify multiple branches all appear in the same panel."""
-        from io import StringIO
-
-        from rich.console import Console
-
+    def test_arrows_against_default_branch_and_upstream(self):
+        """Verify commits ahead/behind main and the upstream show as separate arrows."""
         rows = [
-            _branch_row(branch="main", is_current=True),
-            _branch_row(branch="feat/alpha", ahead_target=2),
-            _branch_row(branch="feat/beta", staged=1),
+            _branch_row(
+                branch="feat/x",
+                ahead_target=5,
+                behind_target=2,
+                ahead_remote=3,
+                behind_remote=1,
+                tracking_ref="origin/feat/x",
+            )
         ]
-        panel = render_branch_panel(rows)
-        assert panel is not None
+        line = _branch_line(_render(rows), "feat/x")
+        assert line.split()[1:6] == ["↑5", "↓2", "↑3", "↓1", "2h"]
 
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "main" in output
-        assert "feat/alpha" in output
-        assert "feat/beta" in output
+    @pytest.mark.parametrize(
+        ("row_kwargs", "expected"),
+        [
+            ({"tracking_ref": "origin/feat/x", "ahead_remote": 0, "behind_remote": 0}, "✓"),
+            ({"tracking_ref": None, "upstream_gone": True}, "gone"),
+            ({"tracking_ref": None}, "none"),
+        ],
+    )
+    def test_remote_state(self, row_kwargs, expected):
+        """Verify the remote column shows in sync, gone, or never pushed."""
+        line = _branch_line(_render([_branch_row(branch="feat/x", **row_kwargs)]), "feat/x")
+        assert line.split()[1] == expected
+
+    @pytest.mark.parametrize(
+        ("modified", "expected"),
+        [(0, "merged"), (2, "~2")],
+    )
+    def test_merged_shown_only_without_changes(self, modified, expected):
+        """Verify a merged branch shows "merged" unless it has uncommitted changes."""
+        rows = [_branch_row(branch="feat/x", is_merged=True, modified=modified)]
+        line = _branch_line(_render(rows), "feat/x")
+        assert expected in line
+        assert ("merged" in line) == (modified == 0)
+
+    def test_narrow_terminal_shortens_names_not_counts(self):
+        """Verify a narrow terminal truncates the branch name and keeps every count whole."""
+        rows = [
+            _branch_row(
+                branch="feat/a-really-long-branch-name-for-width-testing",
+                ahead_target=12,
+                behind_target=34,
+                modified=5,
+                tracking_ref="origin/feat/x",
+                ahead_remote=0,
+                behind_remote=0,
+            )
+        ]
+        output = _render(rows, width=45)
+        assert "…" in output
+        for value in ("↑12", "↓34", "✓", "~5", "2h ago"):
+            assert value in output
+
+    @pytest.mark.parametrize(
+        ("row_kwargs", "expected", "absent"),
+        [
+            ({"staged": 2, "modified": 1, "untracked": 3}, "+2 ~1 ?3", "!"),
+            ({"unmerged": 1, "stashes": 2}, "!1 ≡2", "+"),
+            ({}, "", "≡"),
+        ],
+    )
+    def test_changes_column(self, row_kwargs, expected, absent):
+        """Verify the changes column lists only non-zero file and stash counts."""
+        line = _branch_line(_render([_branch_row(branch="feat/x", **row_kwargs)]), "feat/x")
+        assert expected in line
+        assert absent not in line
 
 
 class TestRenderWorkingTreePanel:
     """Tests for render_working_tree_panel."""
 
-    def test_clean_state_shows_clean(self):
-        """Verify 'Clean' is shown when all counts are zero."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        panel = render_working_tree_panel(staged=0, modified=0, unmerged=0, untracked=0)
-        assert isinstance(panel, Panel)
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "Clean" in output
-
-    def test_dirty_state_shows_counts(self):
-        """Verify file counts appear when the working tree is dirty."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        panel = render_working_tree_panel(staged=3, modified=2, unmerged=0, untracked=1)
-        assert isinstance(panel, Panel)
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "+3 staged" in output
-        assert "~2 modified" in output
-        assert "?1 untracked" in output
-
-    def test_unmerged_count_shown(self):
-        """Verify unmerged count appears when non-zero."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        panel = render_working_tree_panel(staged=0, modified=0, unmerged=4, untracked=0)
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "!4 unmerged" in output
-
-    def test_zero_counts_not_shown_in_dirty_state(self):
-        """Verify zero-count categories are omitted in dirty state."""
-        from io import StringIO
-
-        from rich.console import Console
-
-        panel = render_working_tree_panel(staged=1, modified=0, unmerged=0, untracked=0)
-
-        buf = StringIO()
-        c = Console(file=buf, highlight=False, no_color=True, width=120)
-        c.print(panel)
-        output = buf.getvalue()
-        assert "+1 staged" in output
-        assert "modified" not in output
-        assert "untracked" not in output
-
-    def test_panel_title_is_working_tree(self):
-        """Verify the panel title is 'Working Tree'."""
-        panel = render_working_tree_panel(staged=0, modified=0, unmerged=0, untracked=0)
-        assert panel.title == "Working Tree"
+    @pytest.mark.parametrize(
+        ("counts", "expected", "absent"),
+        [
+            ((0, 0, 0, 0), ["Clean"], ["staged"]),
+            ((3, 2, 0, 1), ["+3 staged", "~2 modified", "?1 untracked"], ["Clean", "unmerged"]),
+            ((0, 0, 4, 0), ["!4 unmerged"], ["staged", "modified"]),
+        ],
+    )
+    def test_shows_non_zero_counts_or_clean(self, counts, expected, absent):
+        """Verify the panel lists each non-zero count, or Clean when all are zero."""
+        staged, modified, unmerged, untracked = counts
+        output = _to_text(
+            render_working_tree_panel(
+                staged=staged, modified=modified, unmerged=unmerged, untracked=untracked
+            )
+        )
+        for text in expected:
+            assert text in output
+        for text in absent:
+            assert text not in output

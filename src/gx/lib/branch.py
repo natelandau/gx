@@ -13,7 +13,6 @@ come from :mod:`nclutils.git`. This module adds gx-specific composites:
 
 from __future__ import annotations
 
-from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -21,14 +20,11 @@ import typer
 from nclutils import pp
 from nclutils.git import (
     ahead_behind,
-    all_local_branches,
     branch_exists,
     current_branch,
     stash_counts,
-    tracking_branch,
 )
 from nclutils.git import default_branch as nc_default_branch
-from nclutils.sh import ShellCommandError
 
 from gx.lib.config import config
 from gx.lib.git import git
@@ -180,8 +176,10 @@ class BranchRow:
     stashes: int
     is_current: bool
     is_worktree: bool
-    worktree_path: Path | None
     tracking_ref: str | None
+    upstream_gone: bool = False
+    is_merged: bool = False
+    last_commit_time: int | None = None
 
     @property
     def is_active(self) -> bool:
@@ -196,6 +194,7 @@ class BranchRow:
             or self.unmerged != 0
             or self.untracked != 0
             or self.stashes != 0
+            or self.upstream_gone
         )
 
 
@@ -228,35 +227,6 @@ def count_file_statuses(porcelain_output: str) -> tuple[int, int, int, int]:
             if y not in (" ", "?"):
                 modified += 1
     return (staged, modified, unmerged, untracked)
-
-
-def branch_remote_counts(
-    branch: str, target: str
-) -> tuple[int, int, int | None, int | None, str | None]:
-    """Return ahead/behind counts for a branch relative to target and remote.
-
-    Args:
-        branch: The local branch name.
-        target: The default branch to compare against.
-
-    Returns:
-        A (ahead_target, behind_target, ahead_remote, behind_remote, tracking_ref) tuple,
-        where remote values and tracking_ref are None when no tracking ref is configured.
-    """
-    if branch == target:
-        at_ahead, at_behind = 0, 0
-    else:
-        at_ahead, at_behind = ahead_behind(branch, comparison_ref(target))
-
-    ar_ahead: int | None = None
-    ar_behind: int | None = None
-    tracking = tracking_branch(branch)
-    remote_ref = upstream_ref_name(*tracking) if tracking else None
-    if remote_ref:
-        with suppress(ShellCommandError):
-            ar_ahead, ar_behind = ahead_behind(branch, remote_ref)
-
-    return (at_ahead, at_behind, ar_ahead, ar_behind, remote_ref)
 
 
 def branch_file_statuses(*, is_current: bool, wt_path: Path | None) -> tuple[int, int, int, int]:
@@ -306,11 +276,14 @@ def collect_branch_data(
     Returns:
         A list of BranchRow instances sorted with the current branch first.
     """
-    from gx.lib.worktree import list_worktrees  # avoid circular import at module level
+    # Imported here because both modules import this one
+    from gx.lib.log_context import read_branch_refs
+    from gx.lib.worktree import list_worktrees
 
     cur = current_branch()
     target = default_branch()
-    branches = all_local_branches()
+    base = comparison_ref(target)
+    refs = read_branch_refs()
     if stashes is None:
         stashes = stash_counts()
     worktrees = list_worktrees()
@@ -325,9 +298,12 @@ def collect_branch_data(
             break
 
     rows: list[BranchRow] = []
-    for branch in sorted(branches):
+    for branch in sorted(refs.tips):
         is_current = branch == cur
-        at_ahead, at_behind, ar_ahead, ar_behind, remote_ref = branch_remote_counts(branch, target)
+        at_ahead, at_behind = (0, 0) if branch == target else ahead_behind(branch, base)
+        tracking = refs.tracking.get(branch)
+        upstream_gone = tracking is not None and tracking.gone
+        has_live_upstream = tracking is not None and not tracking.gone
 
         wt_path = wt_map.get(branch)
         if is_current and current_porcelain is not None:
@@ -337,13 +313,22 @@ def collect_branch_data(
                 is_current=is_current, wt_path=wt_path
             )
 
+        # The same test `gx clean` applies for merged and empty branches. Unlike clean,
+        # this also marks the current branch and worktree branches, which clean skips.
+        is_merged = (
+            branch != target
+            and branch not in config.protected_branches
+            and at_ahead == 0
+            and tracking is not None
+        )
+
         row = BranchRow(
             branch=branch,
             target=target,
             ahead_target=at_ahead,
             behind_target=at_behind,
-            ahead_remote=ar_ahead,
-            behind_remote=ar_behind,
+            ahead_remote=tracking.ahead if has_live_upstream and tracking else None,
+            behind_remote=tracking.behind if has_live_upstream and tracking else None,
             staged=staged,
             modified=modified,
             unmerged=unmerged,
@@ -351,8 +336,10 @@ def collect_branch_data(
             stashes=stashes.get(branch, 0),
             is_current=is_current,
             is_worktree=wt_path is not None and not is_current,
-            worktree_path=wt_path if not is_current else None,
-            tracking_ref=remote_ref,
+            tracking_ref=tracking.upstream if tracking else None,
+            upstream_gone=upstream_gone,
+            is_merged=is_merged,
+            last_commit_time=refs.commit_times.get(branch),
         )
 
         if show_all or row.is_active or is_current:
