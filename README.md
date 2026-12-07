@@ -7,6 +7,7 @@ gx is a command-line tool that runs the git workflows you use every day with saf
 - Create numbered feature branches, in the current folder or in a separate worktree.
 - Push with a warning about uncommitted files and a prompt before a push to the default branch.
 - Pull with automatic stash and rebase. If your branch and its upstream both have new commits, gx shows both sides and asks how to combine them.
+- Update the default branch of every repository in your project folders with one command, safe to run from cron.
 - Delete merged, gone, and empty branches and their worktrees in one step.
 - Show a colored commit log of all branches, with an optional branch graph.
 - Show a dashboard of the repository, its branches, its working tree, and its GitHub status.
@@ -56,10 +57,11 @@ Run `gx` with no command inside a repository to see the dashboard.
 | `gx push`      | Push the current branch and set its upstream.                 |
 | `gx pull`      | Fetch and rebase the current branch, with your changes kept.  |
 | `gx integrate` | Bring another branch into the current branch.                 |
+| `gx update`    | Update the default branch of many repositories.               |
 | `gx clean`     | Delete branches and worktrees that you do not need.           |
 | `gx done`      | Clean up after your pull request merges.                      |
 
-Every command accepts `-h` for help. The commands that change the repository (`feat`, `push`, `pull`, `integrate`, `clean`, `done`) accept `-n` to preview the change without running it. See [Options](#options) for the options that apply to all commands.
+Every command accepts `-h` for help. The commands that change the repository (`feat`, `push`, `pull`, `integrate`, `update`, `clean`, `done`) accept `-n` to preview the change without running it. See [Options](#options) for the options that apply to all commands.
 
 ### gx info
 
@@ -215,6 +217,67 @@ The result depends on how the two branches relate:
 
 Unlike `gx pull`, `gx integrate` does not stash. If you have uncommitted changes, gx stops. Commit or stash them first.
 
+### gx update
+
+`gx update` brings the default branch of every repository in a set of folders up to date with its upstream. It never asks a question and it does not stop at the first failure, so you can run it from cron.
+
+```sh
+gx update                    # update the repositories in update.directories
+gx update ~/repos            # update the repositories in ~/repos
+gx update --depth 2          # search two folder levels deep
+gx update --filter '^work/'  # update only the repositories that match
+gx update --fetch-only       # fetch every repository and change nothing else
+gx update -q                 # print only failures
+gx update -n                 # preview what would happen
+```
+
+gx does these steps:
+
+1. Find the repositories in the folders.
+2. Fetch every repository in parallel.
+3. Update the default branch of each repository.
+4. Print one line for each repository and a summary.
+
+The default branch is the branch that the remote's `HEAD` points to. If the remote does not report one, or that branch has no local copy, gx uses a local `main`, and then a local `master`. gx compares the default branch with its tracking branch. If the default branch has no tracking branch, gx compares it with `REMOTE/BRANCH`, where `REMOTE` is `remote.name` and `BRANCH` is the default branch. The result for each repository depends on the branch that is checked out:
+
+| Checked out        | What gx does                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The default branch | Stash your uncommitted changes, fast-forward, update the submodules, and restore the stash. If the branch diverged, rebase or merge as `integrate.strategy` says. |
+| A feature branch   | Fast-forward the local default branch only. The current branch and your files stay as they are. If the default branch diverged, gx skips the repository.          |
+
+For a diverged default branch, `rebase` and `ask` rebase, `merge` merges, and `ff-only` fails the repository. gx never prompts, so `ask` does not ask.
+
+If an update fails, for example because of a conflict, gx aborts the rebase or merge, restores your stashed changes, and puts the repository back as it was. To resolve the conflict by hand, run `gx pull` in that repository. gx skips a repository that has no commits, no default branch, no upstream, or a detached `HEAD`. gx also skips a default branch that another worktree has checked out.
+
+#### Choose the folders
+
+- Folders that you give as arguments replace `update.directories` for that run.
+- If you give no folder and `update.directories` is empty, gx searches the current folder.
+- gx searches the direct children of each folder. `--depth` or `update.depth` sets how many levels to search.
+- If a folder that you give is itself a repository, gx updates that repository and does not search inside it.
+- gx skips hidden folders, and does not search inside a repository.
+- gx updates main checkouts only. Linked worktrees and submodules share their git data with a main checkout, so gx leaves them out.
+- If git cannot read a folder's `.git` file, for example in a linked worktree whose main repository was deleted, gx prints a warning that the folder cannot be read on every run.
+- `--filter` takes a regular expression. gx matches it against the path of each repository, relative to the searched folder. The filter does not apply to a folder that you give that is itself a repository.
+- If a folder does not exist, gx prints a warning and continues with the other folders. If no folder exists, or gx finds no repository, the command fails.
+
+#### Output and exit code
+
+- In a terminal, gx shows a spinner for the fetch, and then one colored line for each repository.
+- `--log` prints plain, timestamped lines for log files. gx turns it on when the output is not a terminal, for example in cron. `--no-log` turns it off.
+- Each log line has the time, a status word, the repository or folder, and a detail. The status words are `updated`, `up-to-date`, `skipped`, `failed`, `warning`, `error`, and `summary`.
+- `-q` prints nothing unless a repository fails. If one fails, gx prints the failed repositories and the summary.
+
+`gx update` exits with 0 when every repository is updated, up to date, or skipped. It exits with 1 when any repository failed, no folder exists, no repository was found, or `--filter` is not a valid regular expression.
+
+To update your repositories every morning at 07:00, add this line to your crontab:
+
+```cron
+0 7 * * * $HOME/.local/bin/gx update -q
+```
+
+Use the full path to `gx`, because the `PATH` that cron uses does not include `~/.local/bin`. Run `command -v gx` to find the path on your computer. Set `update.directories` in the [configuration file](#configuration) first, because cron does not start in your project folder.
+
 ### gx clean
 
 `gx clean` deletes branches and worktrees that you do not need. gx fetches with `--prune` first, and then finds branches that are:
@@ -290,6 +353,10 @@ graph_style = "auto"                       # auto, unicode, branch-symbols, or a
 
 [integrate]
 strategy = "ask"                           # ask, rebase, merge, or ff-only
+
+[update]
+directories = []                           # folders that gx update searches, for example ["~/repos"]
+depth = 1                                  # folder levels that gx update searches, 1 or more
 ```
 
 ### Worktree folder
@@ -303,7 +370,7 @@ A worktree folder inside the repository must be in `.gitignore`.
 
 ### Integration strategy
 
-`integrate.strategy` sets what `gx pull` and `gx integrate` do when a branch has diverged:
+`integrate.strategy` sets what `gx pull`, `gx integrate`, and `gx update` do when a branch has diverged. `gx update` never asks, so it rebases when the strategy is `ask`:
 
 - `ask` shows both sides and asks you.
 - `rebase` or `merge` uses that method with no prompt.
@@ -335,6 +402,8 @@ An environment variable overrides the matching setting for one command. Environm
 | `GX_NERD_FONT`          | `display.nerd_font`   | `GX_NERD_FONT=false gx log`                      |
 | `GX_GRAPH_STYLE`        | `display.graph_style` | `GX_GRAPH_STYLE=ascii gx log --graph`            |
 | `GX_INTEGRATE_STRATEGY` | `integrate.strategy`  | `GX_INTEGRATE_STRATEGY=rebase gx pull`           |
+| `GX_UPDATE_DIRECTORIES` | `update.directories`  | `GX_UPDATE_DIRECTORIES=~/repos,~/work gx update` |
+| `GX_UPDATE_DEPTH`       | `update.depth`        | `GX_UPDATE_DEPTH=2 gx update`                    |
 
 ## Contributing
 
