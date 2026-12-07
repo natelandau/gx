@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sys
 from enum import Enum
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, Literal, NoReturn
 
 import typer
 from nclutils import pp
@@ -24,11 +24,24 @@ from rich.prompt import Prompt
 from gx.lib.branch import is_remote_ref, ref_exists, upstream_ref_name
 from gx.lib.config import config
 from gx.lib.display import commit_text
-from gx.lib.git import get_dry_run, git
+from gx.lib.errors import (
+    FastForwardError,
+    FetchError,
+    ReconcileError,
+    ReconcileFailedError,
+    ReconcileStoppedError,
+    SyncError,
+)
+from gx.lib.git import check_result, get_dry_run, git
 from gx.lib.workspace import rollback
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
     from nclutils.sh import CompletedCommand
+
+type ReconcileOperation = Literal["rebase", "merge"]
 
 
 class SyncState(Enum):
@@ -95,9 +108,13 @@ def resolve_strategy(
     return None
 
 
-def is_merge_in_progress() -> bool:
-    """Return True if a merge is mid-flight (MERGE_HEAD exists)."""
-    return git("rev-parse", "-q", "--verify", "MERGE_HEAD").ok
+def is_merge_in_progress(repo: Path | None = None) -> bool:
+    """Return True if a merge is mid-flight (MERGE_HEAD exists).
+
+    Args:
+        repo: Repository to check. Defaults to None, which uses the current folder.
+    """
+    return git("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=repo).ok
 
 
 def preview_divergence(current: str, target_ref: str, ahead: int, behind: int) -> None:
@@ -140,10 +157,83 @@ def report_conflict(operation: str) -> None:
     )
 
 
-def has_unmerged_paths() -> bool:
-    """Return True if the index holds conflicted paths, telling a conflict apart from a stopped operation."""
-    result = git("ls-files", "--unmerged")
+def has_unmerged_paths(repo: Path | None = None) -> bool:
+    """Return True if the index holds conflicted paths, telling a conflict apart from a stopped operation.
+
+    Args:
+        repo: Repository to check. Defaults to None, which uses the current folder.
+    """
+    result = git("ls-files", "--unmerged", cwd=repo)
     return result.ok and bool(result.stdout)
+
+
+def _is_operation_in_progress(repo: Path | None = None) -> bool:
+    """Return True if a rebase or merge is stopped in the working tree."""
+    return is_rebase_in_progress(repo) or is_merge_in_progress(repo)
+
+
+def _is_stopped_by_hook(
+    operation: ReconcileOperation, stdout: str, *, repo: Path | None = None
+) -> bool:
+    """Return True if a git hook, not a conflict, stopped an in-progress rebase or merge."""
+    # Only a pre-merge-commit or commit-msg hook leaves an operation in progress without a
+    # conflict; no hook stops a rebase midway. rerere.autoUpdate can stage every conflicted
+    # path, so the CONFLICT lines git prints are checked as well as the index.
+    return operation == "merge" and "CONFLICT" not in stdout and not has_unmerged_paths(repo)
+
+
+def _check_reconcile_result(
+    operation: ReconcileOperation, result: CompletedCommand, *, repo: Path | None
+) -> None:
+    """Raise the error for a rebase or merge that did not finish, leaving a stopped one in place.
+
+    Args:
+        operation: Which operation ran.
+        result: The git command that ran it.
+        repo: Repository the operation ran in. None means the current folder.
+
+    Raises:
+        ReconcileStoppedError: If git left the operation in progress.
+        ReconcileFailedError: If the command failed and left nothing in progress.
+    """
+    if not result.ok and _is_operation_in_progress(repo):
+        stopped_by_hook = _is_stopped_by_hook(operation=operation, stdout=result.stdout, repo=repo)
+        reason = "a git hook" if stopped_by_hook else "a conflict"
+        msg = f"'{result.command_line}' stopped by {reason}: expected it to finish"
+        raise ReconcileStoppedError(
+            msg, operation=operation, stopped_by_hook=stopped_by_hook, stderr=result.stderr
+        )
+    check_result(result=result, error_cls=ReconcileFailedError, repo=repo)
+
+
+def conflicted_paths(*, repo: Path | None = None) -> tuple[str, ...]:
+    """List the paths a stopped rebase or merge left in conflict, before an abort clears them.
+
+    Args:
+        repo: Repository to check. Defaults to None, which uses the current folder.
+
+    Returns:
+        tuple[str, ...]: Conflicted paths, in git's order.
+
+    Raises:
+        SyncError: If `git diff` fails.
+    """
+    result = git("diff", "--name-only", "--diff-filter=U", cwd=repo)
+    check_result(result=result, error_cls=SyncError, repo=repo)
+    return tuple(result.stdout.splitlines())
+
+
+def abort_operation(operation: ReconcileOperation, *, repo: Path | None = None) -> None:
+    """Abort a stopped rebase or merge so the branch is back where it started.
+
+    Args:
+        operation: Which operation to abort.
+        repo: Repository to abort in. Defaults to None, which uses the current folder.
+
+    Raises:
+        SyncError: If the abort fails.
+    """
+    check_result(result=git(operation, "--abort", cwd=repo), error_cls=SyncError, repo=repo)
 
 
 def report_hook_stop(operation: str, stderr: str) -> None:
@@ -163,8 +253,8 @@ def report_hook_stop(operation: str, stderr: str) -> None:
     )
 
 
-def exit_on_reconcile_failure(
-    operation: str, result: CompletedCommand, *, failure_message: str, stashed: bool
+def _exit_on_reconcile_error(
+    err: ReconcileError, *, failure_message: str, stashed: bool
 ) -> NoReturn:
     """Explain a failed rebase or merge and exit, leaving a stopped operation for the user to finish.
 
@@ -172,34 +262,44 @@ def exit_on_reconcile_failure(
     instead the user is warned the stash is still there so they can pop it themselves.
 
     Args:
-        operation: Either "rebase" or "merge".
-        result: The failed git command.
+        err: The engine error for the failed operation.
         failure_message: The error to show when git did not leave the operation in progress.
         stashed: Whether local changes were stashed, used for rollback.
 
     Raises:
         typer.Exit: Always.
     """
-    if not (is_rebase_in_progress() or is_merge_in_progress()):
-        pp.error(f"{failure_message}: {result.stderr}")
+    if not isinstance(err, ReconcileStoppedError):
+        pp.error(f"{failure_message}: {err.stderr}")
         rollback(stashed=stashed)
 
-    # Only a pre-merge-commit or commit-msg hook leaves an operation in progress without a
-    # conflict; no hook stops a rebase midway. rerere.autoUpdate can stage every conflicted
-    # path, so the CONFLICT lines git prints are checked as well as the index.
-    stopped_by_hook = (
-        operation == "merge" and "CONFLICT" not in result.stdout and not has_unmerged_paths()
-    )
-    if stopped_by_hook:
-        report_hook_stop(operation=operation, stderr=result.stderr)
+    if err.stopped_by_hook:
+        report_hook_stop(operation=err.operation, stderr=err.stderr)
     else:
-        report_conflict(operation)
+        report_conflict(err.operation)
     if stashed:
         pp.warning(
             "Your local changes remain stashed. "
-            f"Run 'git stash pop' after you finish or abort the {operation}."
+            f"Run 'git stash pop' after you finish or abort the {err.operation}."
         )
     rollback(stashed=False)
+
+
+def fast_forward_to(target_ref: str, *, repo: Path | None = None) -> None:
+    """Fast-forward the current branch to target_ref so a caller can update without a prompt.
+
+    Args:
+        target_ref: The ref to fast-forward to.
+        repo: Repository to update. Defaults to None, which uses the current folder.
+
+    Raises:
+        FastForwardError: If `git merge --ff-only` fails.
+    """
+    check_result(
+        result=git("merge", "--ff-only", target_ref, cwd=repo),
+        error_cls=FastForwardError,
+        repo=repo,
+    )
 
 
 def fast_forward(target_ref: str, *, stashed: bool = False) -> None:
@@ -210,10 +310,41 @@ def fast_forward(target_ref: str, *, stashed: bool = False) -> None:
         stashed: Whether local changes were stashed, used for rollback.
     """
     with pp.step(f"Fast-forward to {target_ref}"):
-        result = git("merge", "--ff-only", target_ref)
-        if not result.ok:
-            pp.error(f"Failed to fast-forward to {target_ref}: {result.stderr}")
+        try:
+            fast_forward_to(target_ref)
+        except FastForwardError as err:
+            pp.error(f"Failed to fast-forward to {target_ref}: {err.stderr}")
             rollback(stashed=stashed)
+
+
+def run_reconcile(
+    strategy: Strategy,
+    target_ref: str,
+    *,
+    repo: Path | None = None,
+    no_verify: bool = False,
+) -> None:
+    """Rebase or merge onto target_ref so a caller can reconcile a diverged branch.
+
+    Args:
+        strategy: Strategy.REBASE or Strategy.MERGE.
+        target_ref: The ref to integrate in.
+        repo: Repository to reconcile. Defaults to None, which uses the current folder.
+        no_verify: Whether to skip the pre-rebase, pre-merge-commit, and commit-msg hooks.
+
+    Raises:
+        ReconcileFailedError: If the operation failed and left nothing in progress.
+        ReconcileStoppedError: If a conflict or a hook stopped the operation, which stays in
+            progress for the caller to finish or abort.
+    """
+    verify_args = ["--no-verify"] if no_verify else []
+    operation: ReconcileOperation
+    if strategy is Strategy.REBASE:
+        operation, args = "rebase", ["rebase", *verify_args, target_ref]
+    else:
+        operation, args = "merge", ["merge", "--no-edit", *verify_args, target_ref]
+
+    _check_reconcile_result(operation=operation, result=git(*args, cwd=repo), repo=repo)
 
 
 def execute_reconcile(
@@ -229,20 +360,13 @@ def execute_reconcile(
         stashed: Whether local changes were stashed, used for rollback.
         no_verify: Whether to skip the pre-rebase, pre-merge-commit, and commit-msg hooks.
     """
-    verify_args = ["--no-verify"] if no_verify else []
-    if strategy is Strategy.REBASE:
-        operation, args = "rebase", ["rebase", *verify_args, target_ref]
-    else:
-        operation, args = "merge", ["merge", "--no-edit", *verify_args, target_ref]
-
+    operation = "rebase" if strategy is Strategy.REBASE else "merge"
     with pp.step(f"{operation.capitalize()} onto {target_ref}"):
-        result = git(*args)
-        if not result.ok:
-            exit_on_reconcile_failure(
-                operation=operation,
-                result=result,
-                failure_message=f"Failed to {operation} onto {target_ref}",
-                stashed=stashed,
+        try:
+            run_reconcile(strategy=strategy, target_ref=target_ref, no_verify=no_verify)
+        except ReconcileError as err:
+            _exit_on_reconcile_error(
+                err, failure_message=f"Failed to {operation} onto {target_ref}", stashed=stashed
             )
 
 
@@ -414,20 +538,59 @@ def validate_branch(branch: str | None = None) -> tuple[str, str, str]:
     return branch, remote, remote_branch
 
 
-def fetch_remote(remote: str, *, stashed: bool) -> None:
-    """Fetch from a remote, restoring stashed changes and exiting on failure.
+def fetch(remote: str, *, repo: Path | None = None, config_overrides: Sequence[str] = ()) -> None:
+    """Fetch from a remote so later comparisons read fresh remote-tracking refs.
 
     Runs in dry run too, so a preview compares against fresh remote refs.
+
+    Args:
+        remote: The remote name to fetch from.
+        repo: Repository to fetch in. Defaults to None, which uses the current folder.
+        config_overrides: `name=value` settings passed to git with `-c` for this fetch only,
+            such as an SSH command that never prompts. Defaults to none.
+
+    Raises:
+        FetchError: If `git fetch` fails.
+    """
+    config_args = [arg for setting in config_overrides for arg in ("-c", setting)]
+    result = git(*config_args, "fetch", remote, cwd=repo, run_in_dry_run=True)
+    check_result(result=result, error_cls=FetchError, repo=repo)
+
+
+def fetch_remote(remote: str, *, stashed: bool) -> None:
+    """Fetch from a remote, restoring stashed changes and exiting on failure.
 
     Args:
         remote: The remote name to fetch from.
         stashed: Whether local changes were stashed, used for rollback.
     """
     with pp.step(f"Fetch from {remote}"):
-        result = git("fetch", remote, run_in_dry_run=True)
-        if not result.ok:
-            pp.error(f"Failed to fetch from {remote}: {result.stderr}")
+        try:
+            fetch(remote)
+        except FetchError as err:
+            pp.error(f"Failed to fetch from {remote}: {err.stderr}")
             rollback(stashed=stashed)
+
+
+def pull_rebase(remote: str, remote_branch: str, *, repo: Path | None = None) -> None:
+    """Pull with rebase so a caller can update a branch that tracks a remote branch.
+
+    A stopped rebase is left in progress for the user to finish.
+
+    Args:
+        remote: The remote name to pull from.
+        remote_branch: The remote branch to rebase onto.
+        repo: Repository to update. Defaults to None, which uses the current folder.
+
+    Raises:
+        ReconcileFailedError: If the pull failed and left no rebase in progress.
+        ReconcileStoppedError: If a conflict stopped the rebase.
+    """
+    _check_reconcile_result(
+        operation="rebase",
+        result=git("pull", "--rebase", remote, remote_branch, cwd=repo),
+        repo=repo,
+    )
 
 
 def pull_with_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
@@ -440,13 +603,11 @@ def pull_with_rebase(remote: str, remote_branch: str, *, stashed: bool) -> None:
     """
     upstream_ref = upstream_ref_name(remote, remote_branch)
     with pp.step(f"Pull with rebase from {upstream_ref}"):
-        result = git("pull", "--rebase", remote, remote_branch)
-        if not result.ok:
-            exit_on_reconcile_failure(
-                operation="rebase",
-                result=result,
-                failure_message=f"Failed to pull from {upstream_ref}",
-                stashed=stashed,
+        try:
+            pull_rebase(remote=remote, remote_branch=remote_branch)
+        except ReconcileError as err:
+            _exit_on_reconcile_error(
+                err, failure_message=f"Failed to pull from {upstream_ref}", stashed=stashed
             )
 
 

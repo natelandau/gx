@@ -29,9 +29,9 @@ def _ok(stdout: str = "") -> CompletedCommand:
     return _completed(returncode=0, stdout=stdout)
 
 
-def _fail(stderr: str = "error") -> CompletedCommand:
+def _fail(stderr: str = "error", *, argv: tuple[str, ...] = ("git",)) -> CompletedCommand:
     """Build a failed CompletedCommand."""
-    return _completed(returncode=1, stderr=stderr)
+    return _completed(argv=argv, returncode=1, stderr=stderr)
 
 
 @pytest.fixture

@@ -7,7 +7,7 @@ from nclutils.git import is_git_repo
 from typer import rich_utils
 
 from gx import __version__
-from gx.commands import clean, done, feat, info, integrate, log, pull, push, status
+from gx.commands import clean, done, feat, info, integrate, log, pull, push, status, update
 from gx.lib.git import check_git_installed
 from gx.lib.nclutils_logging import set_verbosity
 from gx.lib.options import VERBOSE_OPTION
@@ -27,6 +27,7 @@ app.add_typer(log.app, name="log")
 app.add_typer(info.app, name="info")
 app.add_typer(integrate.app, name="integrate")
 app.add_typer(integrate.app, name="int")
+app.add_typer(update.app, name="update")
 
 
 def _version_callback(value: bool) -> None:  # noqa: FBT001
@@ -61,6 +62,7 @@ def callback(
       Start a feature branch:     gx feat
       Push your work:             gx push
       Pull latest changes:        gx pull
+      Update many repositories:   gx update
       Clean stale branches:       gx clean
       Finish a merged PR:         gx done
       View repo dashboard:        gx info

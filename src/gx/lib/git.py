@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 from nclutils import pp
@@ -30,6 +31,9 @@ from gx.constants import (
     READ_ONLY_GIT_COMMANDS,
     READ_ONLY_GIT_COMPOUND_COMMANDS,
 )
+
+if TYPE_CHECKING:
+    from gx.lib.errors import SyncError
 
 # Matches coreutils `timeout`, so a killed command reads as a timeout rather than a git error
 GIT_TIMEOUT_RETURNCODE = 124
@@ -144,6 +148,40 @@ def raise_on_error(result: CompletedCommand) -> CompletedCommand:
         pp.error(result.stderr or f"Command failed: {result.command_line}")
         raise typer.Exit(1)
     return result
+
+
+def _repo_label(repo: Path | None) -> str:
+    """Name a repository in an error message, so a failure in the process folder still says where."""
+    return "current folder" if repo is None else str(repo)
+
+
+def check_result(
+    result: CompletedCommand,
+    error_cls: type[SyncError],
+    *,
+    repo: Path | None,
+    stderr: str | None = None,
+) -> None:
+    """Raise a typed sync error when a git command failed, so engine code needs no if/raise.
+
+    The message names the command, the repository, and the exit code against the expected 0.
+
+    Args:
+        result: The finished git command.
+        error_cls: The error to raise on failure.
+        repo: Repository the command ran in. None means the current folder.
+        stderr: Text to store as the error's stderr. Defaults to None, which uses git's stderr.
+
+    Raises:
+        SyncError: The given `error_cls`, when `result` failed.
+    """
+    if result.ok:
+        return
+    msg = (
+        f"'{result.command_line}' failed in {_repo_label(repo)}: "
+        f"expected exit code 0, got {result.returncode}"
+    )
+    raise error_cls(msg, stderr=result.stderr if stderr is None else stderr)
 
 
 def repo_root() -> Path:

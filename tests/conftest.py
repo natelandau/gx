@@ -263,3 +263,39 @@ def create_tmp_divergence(repo: Path, branch: str, main: str = "main") -> None:
     _run_git("checkout", main, cwd=repo)
     create_tmp_commit(repo, message=f"diverge on {main}")
     _run_git("checkout", branch, cwd=repo)
+
+
+def create_tmp_repo_with_remote(repo: Path, remote: Path, *, branch: str = "main") -> Path:
+    """Create a repo with one commit pushed to its own bare remote, for tests that need many repos.
+
+    Mirrors `tmp_git_repo` without changing the process working folder. The remote's HEAD is
+    never resolved in the clone, so the repo has no `origin/HEAD`.
+
+    Returns:
+        Path to the working repo directory.
+    """
+    remote.parent.mkdir(parents=True, exist_ok=True)
+    repo.parent.mkdir(parents=True, exist_ok=True)
+    _run_git("init", "-b", branch, "--bare", str(remote))
+    _run_git("clone", str(remote), str(repo))
+    _run_git("config", "user.name", "Test", cwd=repo)
+    _run_git("config", "user.email", "test@test.com", cwd=repo)
+    (repo / "README.md").write_text("init\n")
+    _run_git("add", ".", cwd=repo)
+    _run_git("commit", "-m", "init", cwd=repo)
+    _run_git("push", "-u", "origin", branch, cwd=repo)
+    return repo
+
+
+def push_tmp_commit_to_remote(
+    remote: Path, filename: str = "remote-change.txt", content: str = "from remote\n"
+) -> None:
+    """Push a commit to a bare remote from a throwaway clone, as another developer would."""
+    clone = remote.parent / f"clone-{uuid.uuid4().hex[:8]}"
+    _run_git("clone", str(remote), str(clone))
+    _run_git("config", "user.name", "Other", cwd=clone)
+    _run_git("config", "user.email", "other@test.com", cwd=clone)
+    (clone / filename).write_text(content)
+    _run_git("add", filename, cwd=clone)
+    _run_git("commit", "-m", f"remote change to {filename}", cwd=clone)
+    _run_git("push", cwd=clone)

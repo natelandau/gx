@@ -6,9 +6,17 @@ import pytest
 import typer
 from nclutils.sh import CompletedCommand
 
-from gx.lib.workspace import has_submodules, rollback, stash_if_dirty
+from gx.lib.errors import StashRestoreError, SubmoduleUpdateError
+from gx.lib.workspace import (
+    has_submodules,
+    pop_stash,
+    rollback,
+    run_submodule_update,
+    stash_changes,
+    stash_if_dirty,
+)
 
-from .conftest import _ok
+from .conftest import _fail, _ok
 
 
 class TestHasSubmodules:
@@ -65,15 +73,17 @@ class TestRollback:
         assert "CONFLICT in app.py" in capsys.readouterr().err
 
 
-class TestStashIfDirty:
-    """Tests for the stash_if_dirty helper function."""
+class TestStash:
+    """Tests for stashing and restoring local changes."""
 
     @pytest.mark.parametrize(
         ("tip_after", "expected"),
         [("new-stash", True), ("older-stash", False)],
         ids=["stash-created", "nothing-stashed"],
     )
-    def test_reports_whether_a_stash_entry_was_created(self, mocker, tip_after, expected):
+    def test_stash_changes_reports_whether_a_stash_entry_was_created(
+        self, mocker, tip_after, expected
+    ):
         """Verify a dirty tree counts as stashed only when git created a stash entry."""
         # Given a dirty tree, an existing stash entry, and a stash that may save nothing
         mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=True)
@@ -84,4 +94,75 @@ class TestStashIfDirty:
         )
 
         # When / Then
-        assert stash_if_dirty() is expected
+        assert stash_changes() is expected
+
+    def test_stash_if_dirty_returns_stash_result(self, mocker):
+        """Verify the interactive wrapper returns the engine's result."""
+        mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=True)
+        mocker.patch(
+            "gx.lib.workspace.git",
+            autospec=True,
+            side_effect=[_ok(stdout="older-stash"), _ok(), _ok(stdout="new-stash")],
+        )
+
+        assert stash_if_dirty() is True
+
+    def test_stash_if_dirty_exits_with_git_stderr_when_stash_fails(self, mocker, capsys):
+        """Verify a failed stash stops the command with exit 1 and shows git's error."""
+        # Given a dirty tree whose stash fails
+        mocker.patch("gx.lib.workspace.is_dirty", autospec=True, return_value=True)
+        mocker.patch(
+            "gx.lib.workspace.git",
+            autospec=True,
+            side_effect=[
+                _ok(stdout="older-stash"),
+                _fail("fatal: index.lock exists", argv=("git", "stash")),
+            ],
+        )
+
+        # When
+        with pytest.raises(typer.Exit) as excinfo:
+            stash_if_dirty()
+
+        # Then
+        assert excinfo.value.exit_code == 1
+        assert "fatal: index.lock exists" in capsys.readouterr().err
+
+    def test_pop_stash_raises_with_git_stderr(self, mocker):
+        """Verify a failed pop raises an error that carries git's stderr."""
+        mocker.patch(
+            "gx.lib.workspace.git",
+            autospec=True,
+            return_value=_fail("CONFLICT in app.py", argv=("git", "stash", "pop")),
+        )
+
+        with pytest.raises(StashRestoreError) as excinfo:
+            pop_stash()
+
+        assert excinfo.value.stderr == "CONFLICT in app.py"
+
+
+class TestRunSubmoduleUpdate:
+    """Tests for the submodule update engine function."""
+
+    def test_raises_on_failure(self, tmp_path, mocker):
+        """Verify a failed submodule update raises with git's stderr."""
+        (tmp_path / ".gitmodules").touch()
+        mocker.patch(
+            "gx.lib.workspace.git",
+            autospec=True,
+            return_value=_fail("fatal: bad url", argv=("git", "submodule", "update")),
+        )
+
+        with pytest.raises(SubmoduleUpdateError) as excinfo:
+            run_submodule_update(repo=tmp_path)
+
+        assert excinfo.value.stderr == "fatal: bad url"
+
+    def test_skips_without_gitmodules(self, tmp_path, mocker):
+        """Verify no git command runs when the repository has no submodules."""
+        mock_git = mocker.patch("gx.lib.workspace.git", autospec=True)
+
+        run_submodule_update(repo=tmp_path)
+
+        mock_git.assert_not_called()

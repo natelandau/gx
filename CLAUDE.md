@@ -22,7 +22,7 @@ uv run duty test       # pytest with coverage
 - Dry run: mutating git commands return a synthetic success with empty output. A git subcommand that only reads goes in `READ_ONLY_GIT_COMMANDS` (`constants.py`), or `READ_ONLY_GIT_COMPOUND_COMMANDS` when only some of its arguments read, or dry run skips it. `git("fetch", ..., run_in_dry_run=True)` runs anyway, so a preview reads fresh remote refs.
 - Verbosity: set it with `set_verbosity()` from `gx.lib.nclutils_logging`, not `pp.configure()`, so the git command log follows `-v`.
 - An unborn HEAD (repo with no commits) makes commit-based git queries fail with "malformed object name". Check `has_commits()` from `gx.lib.branch` first.
-- `gx pull` and `gx integrate` share one reconcile engine in `gx.lib.sync`. Change divergence handling there, not in either command.
+- `gx pull`, `gx integrate`, and `gx update` share one reconcile engine in `gx.lib.sync`. Change divergence handling there, not in a command.
 - New subcommand: a module in `src/gx/commands/` with its own `typer.Typer()` and `@app.callback(invoke_without_command=True)`, registered in `cli.py` with `app.add_typer()`. Take `-v` and `-n` from `gx.lib.options`.
 
 ## Tests

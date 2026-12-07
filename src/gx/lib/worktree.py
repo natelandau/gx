@@ -123,13 +123,16 @@ def parse_worktree_porcelain(output: str) -> list[WorktreeEntry]:
     return [entry for block in blocks if (entry := _parse_porcelain_block(block)) is not None]
 
 
-def read_worktree_entries() -> list[WorktreeEntry]:
+def read_worktree_entries(*, repo: Path | None = None) -> list[WorktreeEntry]:
     """Read every worktree registration once, for callers that need several views of it.
+
+    Args:
+        repo: Repository to read. Defaults to None, which uses the current folder.
 
     Returns:
         list[WorktreeEntry]: Parsed `git worktree list --porcelain` entries, empty when git fails.
     """
-    result = git("worktree", "list", "--porcelain")
+    result = git("worktree", "list", "--porcelain", cwd=repo)
     return parse_worktree_porcelain(result.stdout) if result.ok else []
 
 

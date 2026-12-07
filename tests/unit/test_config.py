@@ -345,3 +345,86 @@ def test_invalid_graph_style_env_ignored(tmp_path, monkeypatch, capsys) -> None:
     # Then the TOML value is kept and a warning is emitted
     assert cfg.graph_style == "ascii"
     assert "gx_graph_style" in capsys.readouterr().err.lower()
+
+
+@pytest.mark.parametrize(
+    ("toml_text", "env", "expected_directories", "expected_depth"),
+    [
+        pytest.param("", {}, (), 1, id="defaults"),
+        pytest.param(
+            '[update]\ndirectories = ["~/a", "~/b"]\ndepth = 2\n',
+            {},
+            ("~/a", "~/b"),
+            2,
+            id="toml-values",
+        ),
+        pytest.param(
+            '[update]\ndirectories = ["~/x"]\ndepth = 2\n',
+            {"GX_UPDATE_DIRECTORIES": "~/a, ~/b", "GX_UPDATE_DEPTH": "3"},
+            ("~/a", "~/b"),
+            3,
+            id="env-wins-over-toml",
+        ),
+    ],
+)
+def test_update_config_sources(
+    tmp_path, monkeypatch, toml_text, env, expected_directories, expected_depth
+) -> None:
+    """Verify [update] values come from TOML and env vars override them."""
+    # Given a config file and env vars
+    (tmp_path / "config.toml").write_text(toml_text)
+    monkeypatch.setattr("gx.lib.config.CONFIG_DIR", tmp_path)
+    monkeypatch.delenv("GX_UPDATE_DIRECTORIES", raising=False)
+    monkeypatch.delenv("GX_UPDATE_DEPTH", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    # When building config
+    cfg = _build_config()
+
+    # Then the expected values apply
+    assert cfg.update_directories == expected_directories
+    assert cfg.update_depth == expected_depth
+
+
+@pytest.mark.parametrize(
+    ("toml_text", "env", "warned_name"),
+    [
+        pytest.param("[update]\ndepth = 0\n", {}, "update.depth", id="toml-depth-zero"),
+        pytest.param('[update]\ndepth = "2"\n', {}, "update.depth", id="toml-depth-string"),
+        pytest.param("[update]\ndepth = true\n", {}, "update.depth", id="toml-depth-bool"),
+        pytest.param(
+            '[update]\ndirectories = "~/repos"\n', {}, "update.directories", id="toml-dirs-string"
+        ),
+        pytest.param(
+            '[update]\ndirectories = ["~/repos", ""]\n',
+            {},
+            "update.directories",
+            id="toml-dirs-empty-string",
+        ),
+        pytest.param(
+            "", {"GX_UPDATE_DIRECTORIES": " , "}, "gx_update_directories", id="env-dirs-blank"
+        ),
+        pytest.param("", {"GX_UPDATE_DEPTH": "zero"}, "gx_update_depth", id="env-depth-text"),
+        pytest.param("", {"GX_UPDATE_DEPTH": "0"}, "gx_update_depth", id="env-depth-zero"),
+    ],
+)
+def test_invalid_update_config_warns_and_keeps_default(
+    tmp_path, monkeypatch, capsys, toml_text, env, warned_name
+) -> None:
+    """Verify invalid [update] values warn and leave the defaults in place."""
+    # Given an invalid config file or env var
+    (tmp_path / "config.toml").write_text(toml_text)
+    monkeypatch.setattr("gx.lib.config.CONFIG_DIR", tmp_path)
+    monkeypatch.delenv("GX_UPDATE_DIRECTORIES", raising=False)
+    monkeypatch.delenv("GX_UPDATE_DEPTH", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    # When building config
+    cfg = _build_config()
+
+    # Then defaults are kept and a warning names the setting
+    assert cfg.update_directories == ()
+    assert cfg.update_depth == 1
+    assert warned_name in capsys.readouterr().err.lower()

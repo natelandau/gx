@@ -32,6 +32,8 @@ class GxConfig:
     nerd_font: bool = True
     integrate_strategy: str = "ask"
     graph_style: str = "auto"
+    update_directories: tuple[str, ...] = ()
+    update_depth: int = 1
 
 
 def _load_toml() -> dict:
@@ -157,6 +159,65 @@ def _extract_table(data: dict, name: str) -> dict:
     return {}
 
 
+@dataclass(frozen=True)
+class _UpdateSettingSource:
+    """Where [update] values came from, so warnings name the setting the user wrote.
+
+    Attributes:
+        directories_name: The name of the directories setting, for warnings.
+        depth_name: The name of the depth setting, for warnings.
+        action: The verb describing the fallback (e.g. "Skipping", "Ignoring").
+    """
+
+    directories_name: str
+    depth_name: str
+    action: str
+
+
+_TOML_UPDATE_SOURCE = _UpdateSettingSource(
+    directories_name="Config: update.directories",
+    depth_name="Config: update.depth",
+    action="Skipping",
+)
+_ENV_UPDATE_SOURCE = _UpdateSettingSource(
+    directories_name="GX_UPDATE_DIRECTORIES", depth_name="GX_UPDATE_DEPTH", action="Ignoring"
+)
+
+
+def _extract_update_values(update: dict, *, source: _UpdateSettingSource) -> dict:
+    """Extract and validate [update] values, so the TOML and env-var paths accept the same values.
+
+    Args:
+        update: The `update` table, or env-var values parsed into the same shape.
+        source: Where the values came from, for warnings.
+
+    Returns:
+        A dict of validated config field names to values.
+    """
+    values: dict = {}
+    if "directories" in update:
+        directories = update["directories"]
+        if isinstance(directories, list) and all(
+            isinstance(d, str) and d.strip() for d in directories
+        ):
+            values["update_directories"] = tuple(directories)
+        else:
+            pp.warning(
+                f"{source.directories_name} must be a list of non-empty strings, "
+                f"got {directories!r}. {source.action}."
+            )
+    if "depth" in update:
+        depth = update["depth"]
+        # bool is an int subclass, so exclude it explicitly
+        if isinstance(depth, int) and not isinstance(depth, bool) and depth >= 1:
+            values["update_depth"] = depth
+        else:
+            pp.warning(
+                f"{source.depth_name} must be an integer >= 1, got {depth!r}. {source.action}."
+            )
+    return values
+
+
 def _extract_toml_values(data: dict) -> dict:
     """Extract and validate known config values from parsed TOML data.
 
@@ -199,7 +260,32 @@ def _extract_toml_values(data: dict) -> dict:
         if valid is not None:
             values["integrate_strategy"] = valid
 
+    values.update(
+        _extract_update_values(update=_extract_table(data, "update"), source=_TOML_UPDATE_SOURCE)
+    )
+
     return values
+
+
+def _load_update_env_overrides() -> dict:
+    """Load config overrides from the GX_UPDATE_* environment variables.
+
+    Parses each value into the shape the [update] table uses, then validates it the same way. A
+    value that cannot be parsed is passed on as the raw string, so the warning shows what the user
+    set.
+
+    Returns:
+        A dict of config field names to override values.
+    """
+    update: dict = {}
+    if val := os.environ.get("GX_UPDATE_DIRECTORIES"):
+        update["directories"] = [d.strip() for d in val.split(",") if d.strip()] or val
+    if val := os.environ.get("GX_UPDATE_DEPTH"):
+        try:
+            update["depth"] = int(val)
+        except ValueError:
+            update["depth"] = val
+    return _extract_update_values(update=update, source=_ENV_UPDATE_SOURCE)
 
 
 def _load_env_overrides() -> dict:
@@ -236,6 +322,8 @@ def _load_env_overrides() -> dict:
         valid = _valid_choice_or_warn(val, VALID_GRAPH_STYLES, "GX_GRAPH_STYLE", "Ignoring")
         if valid is not None:
             overrides["graph_style"] = val
+
+    overrides.update(_load_update_env_overrides())
 
     return overrides
 
