@@ -1,3 +1,16 @@
+## v0.15.0 (2026-12-30)
+
+### Feat
+
+- **log**: add an option to hide commit authors (#50)
+- **clean**: remove squash-merged branches (#48)
+- **push**: show hook progress during a push (#46)
+
+### Fix
+
+- **log**: make graph colors readable on light themes (#49)
+- show why a push or other git command failed (#45)
+
 ## v0.14.0 (2026-12-06)
 
 ### Feat
