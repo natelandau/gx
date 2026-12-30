@@ -323,7 +323,7 @@ def push(
         push_args.append("--no-verify")
 
     with pp.step(f"Push to {remote}/{remote_branch}") as s:
-        result = git(*push_args)
+        result = git(*push_args, on_line=lambda line: s.status(line.text))
         if not result.ok:
             s.fail(f"Push to {remote}/{remote_branch} failed")
 

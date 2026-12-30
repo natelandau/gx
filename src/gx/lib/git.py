@@ -33,6 +33,10 @@ from gx.constants import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from nclutils.sh import OutputLine
+
     from gx.lib.errors import SyncError
 
 # Matches coreutils `timeout`, so a killed command reads as a timeout rather than a git error
@@ -83,6 +87,7 @@ def git(
     *args: str,
     cwd: Path | None = None,
     run_in_dry_run: bool = False,
+    on_line: Callable[[OutputLine], None] | None = None,
 ) -> CompletedCommand:
     """Execute a git command and return the nclutils :class:`CompletedCommand`.
 
@@ -100,6 +105,9 @@ def git(
         run_in_dry_run: Execute even in dry-run mode. Use for a command such as
             `fetch` that changes only remote-tracking refs, so a dry-run preview
             reads the same remote state a real run would. Defaults to False.
+        on_line: Called with each line of output as it arrives, from a background thread,
+            for example to show progress. Not called with -vv, which already shows every
+            line, or for a command that dry-run mode skips. Defaults to None.
     """
     argv = ("git", *args)
     read_only = _is_read_only(args)
@@ -119,6 +127,7 @@ def git(
             cwd=cwd,
             check=False,
             stream=stream,
+            on_line=None if stream else on_line,
         )
     except ShellCommandTimeoutError as e:
         partial = e.result
