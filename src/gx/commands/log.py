@@ -37,16 +37,27 @@ GRAPH_OPTION: bool = typer.Option(
     "-g",
     help="Show branch graph.",
 )
+AUTHOR_OPTION: bool | None = typer.Option(
+    None,
+    "--author/--no-author",
+    help="Show or hide commit authors. Overrides display.author.",
+    show_default=False,
+)
 
 
-def _run_graph_mode(count: int | None, *, fold: bool) -> None:
+def _run_graph_mode(count: int | None, *, fold: bool, show_author: bool | None) -> None:
     """Execute graph rendering mode.
 
     Without an explicit count the graph reaches back to every branch's fork point;
     an explicit count caps it at the newest commits and shows every one of them.
     """
     capped = count is not None
-    graph = LogGraph(count=count or DEFAULT_COUNT, fold=fold and not capped, cap=capped)
+    graph = LogGraph(
+        count=count or DEFAULT_COUNT,
+        fold=fold and not capped,
+        cap=capped,
+        show_author=show_author,
+    )
     lines = graph.render(width=pp.console().width)
     if not lines:
         pp.warning("No commits found.")
@@ -63,6 +74,7 @@ def log(
     count: int | None = COUNT_OPTION,
     full: bool = FULL_OPTION,  # noqa: FBT001
     graph: bool = GRAPH_OPTION,  # noqa: FBT001
+    author: bool | None = AUTHOR_OPTION,  # noqa: FBT001
     verbose: int = VERBOSE_OPTION,
     dry_run: bool = DRY_RUN_OPTION,  # noqa: FBT001
 ) -> None:
@@ -82,6 +94,7 @@ def log(
       gx log                Show last 15 commits
       gx log -c 30          Show last 30 commits
       gx log --full         Include commit bodies
+      gx log --no-author    Leave out the author column
       gx log --graph        Show graph of all branches
       gx log --graph -c 20  Show graph of the newest 20 commits, unfolded
       gx log --graph --full Show graph without folding commits
@@ -93,9 +106,11 @@ def log(
     check_git_repo()
 
     if graph:
-        _run_graph_mode(count, fold=not full)
+        _run_graph_mode(count, fold=not full, show_author=author)
     else:
-        panel = LogPanel(count=count or DEFAULT_COUNT, title="Log", show_body=full).render()
+        panel = LogPanel(
+            count=count or DEFAULT_COUNT, title="Log", show_body=full, show_author=author
+        ).render()
         if panel:
             pp.console().print(panel)
         else:

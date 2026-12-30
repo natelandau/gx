@@ -136,18 +136,21 @@ class TestTomlLoading:
         assert cfg.branch_prefix == "feat"
         assert named_in_warning in capsys.readouterr().err.lower()
 
-    def test_loads_nerd_font_from_toml(self, tmp_path, monkeypatch):
-        """Verify display.nerd_font is read from TOML."""
-        # Given a config file disabling nerd fonts
+    @pytest.mark.parametrize(
+        ("key", "field"), [("nerd_font", "nerd_font"), ("author", "show_author")]
+    )
+    def test_loads_display_switch_from_toml(self, tmp_path, monkeypatch, key, field):
+        """Verify each [display] boolean is read from TOML."""
+        # Given a config file that turns the setting off
         config_file = tmp_path / "config.toml"
-        config_file.write_text("[display]\nnerd_font = false\n")
+        config_file.write_text(f"[display]\n{key} = false\n")
         monkeypatch.setattr("gx.lib.config.CONFIG_DIR", tmp_path)
 
         # When building config
         cfg = _build_config()
 
-        # Then nerd fonts are disabled
-        assert cfg.nerd_font is False
+        # Then the setting is off
+        assert getattr(cfg, field) is False
 
     def test_warns_on_nerd_font_wrong_type(self, tmp_path, monkeypatch, capsys):
         """Verify a non-boolean display.nerd_font warns and keeps the default."""
@@ -211,12 +214,17 @@ class TestEnvVarOverrides:
         ("value", "expected"),
         [("false", False), ("0", False), ("no", False), ("off", False), ("true", True)],
     )
-    def test_env_nerd_font_parses_truthiness(self, tmp_path, monkeypatch, value, expected):
-        """Verify GX_NERD_FONT parses common truthy/falsy strings."""
+    @pytest.mark.parametrize(
+        ("variable", "field"), [("GX_NERD_FONT", "nerd_font"), ("GX_AUTHOR", "show_author")]
+    )
+    def test_env_switch_parses_truthiness(
+        self, tmp_path, monkeypatch, variable, field, value, expected
+    ):
+        """Verify boolean variables parse common truthy/falsy strings."""
         monkeypatch.setattr("gx.lib.config.CONFIG_DIR", tmp_path)
-        monkeypatch.setenv("GX_NERD_FONT", value)
+        monkeypatch.setenv(variable, value)
         cfg = _build_config()
-        assert cfg.nerd_font is expected
+        assert getattr(cfg, field) is expected
 
 
 class TestResolveWorktreeDirectory:

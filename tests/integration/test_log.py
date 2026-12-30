@@ -35,6 +35,38 @@ class TestLogIntegration:
         assert result.exit_code == 0
         assert "init" in result.output
 
+    @pytest.mark.parametrize("mode", [[], ["--full"], ["--graph"]])
+    @pytest.mark.parametrize(
+        ("setting", "flags", "is_shown"),
+        [
+            (True, [], True),
+            (True, ["--no-author"], False),
+            (False, [], False),
+            (False, ["--author"], True),
+        ],
+    )
+    def test_log_author_visibility(
+        self, tmp_git_repo, monkeypatch, *, mode, setting, flags, is_shown
+    ):
+        """Verify the flag wins over the setting in every mode."""
+        # Given commits by two authors, so the graph has a reason to name them
+        _run_git("config", "user.name", "Ada", cwd=tmp_git_repo)
+        create_tmp_commit(tmp_git_repo, "work\n\nmore detail")
+        for module in ("log_graph", "log_panel"):
+            monkeypatch.setattr(f"gx.lib.{module}.config", GxConfig(show_author=setting))
+
+        # When
+        result = runner.invoke(app, ["log", *mode, *flags])
+
+        # Then
+        assert result.exit_code == 0, result.output
+        assert ("Ada" in result.output) is is_shown
+
+    def test_log_graph_author_flag_shows_single_author(self, tmp_git_repo):
+        """Verify --author names a lone author, whom the graph leaves out by default."""
+        assert "Test" not in runner.invoke(app, ["log", "--graph"]).output
+        assert "Test" in runner.invoke(app, ["log", "--graph", "--author"]).output
+
     @staticmethod
     def _old_fork(repo: Path) -> None:
         """Fork a branch from the root, then add six commits to main."""

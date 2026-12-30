@@ -30,6 +30,7 @@ class GxConfig:
     )
     remote_name: str = "origin"
     nerd_font: bool = True
+    show_author: bool = True
     integrate_strategy: str = "ask"
     graph_style: str = "auto"
     update_directories: tuple[str, ...] = ()
@@ -133,6 +134,8 @@ def _extract_display_values(display: dict) -> dict:
     values: dict = {}
     if (nerd_font := _extract_bool(display, "nerd_font", "display.nerd_font")) is not None:
         values["nerd_font"] = nerd_font
+    if (show_author := _extract_bool(display, "author", "display.author")) is not None:
+        values["show_author"] = show_author
     if style := _extract_str(display, "graph_style", "display.graph_style"):
         valid = _valid_choice_or_warn(
             style, VALID_GRAPH_STYLES, "Config: display.graph_style", "Skipping"
@@ -288,6 +291,39 @@ def _load_update_env_overrides() -> dict:
     return _extract_update_values(update=update, source=_ENV_UPDATE_SOURCE)
 
 
+def _read_env_switch(name: str) -> bool | None:
+    """Read an on/off environment variable, treating all but an explicit falsy token as on.
+
+    Args:
+        name: The environment variable to read.
+
+    Returns:
+        bool | None: The switch value, or None when the variable is not set.
+    """
+    value = os.environ.get(name)
+    if value is None:
+        return None
+    return value.strip().lower() not in {"0", "false", "no", "off", ""}
+
+
+def _load_display_env_overrides() -> dict:
+    """Load config overrides from the environment variables for the [display] settings.
+
+    Returns:
+        A dict of config field names to override values.
+    """
+    overrides: dict = {}
+    if (nerd_font := _read_env_switch("GX_NERD_FONT")) is not None:
+        overrides["nerd_font"] = nerd_font
+    if (show_author := _read_env_switch("GX_AUTHOR")) is not None:
+        overrides["show_author"] = show_author
+    if val := os.environ.get("GX_GRAPH_STYLE"):
+        valid = _valid_choice_or_warn(val, VALID_GRAPH_STYLES, "GX_GRAPH_STYLE", "Ignoring")
+        if valid is not None:
+            overrides["graph_style"] = val
+    return overrides
+
+
 def _load_env_overrides() -> dict:
     """Load config overrides from GX_* environment variables.
 
@@ -309,20 +345,12 @@ def _load_env_overrides() -> dict:
     if val := os.environ.get("GX_REMOTE_NAME"):
         overrides["remote_name"] = val
 
-    # Any value other than an explicit falsy token enables nerd fonts.
-    if (val := os.environ.get("GX_NERD_FONT")) is not None:
-        overrides["nerd_font"] = val.strip().lower() not in {"0", "false", "no", "off", ""}
-
     if val := os.environ.get("GX_INTEGRATE_STRATEGY"):
         valid = _valid_choice_or_warn(val, VALID_STRATEGIES, "GX_INTEGRATE_STRATEGY", "Ignoring")
         if valid is not None:
             overrides["integrate_strategy"] = val
 
-    if val := os.environ.get("GX_GRAPH_STYLE"):
-        valid = _valid_choice_or_warn(val, VALID_GRAPH_STYLES, "GX_GRAPH_STYLE", "Ignoring")
-        if valid is not None:
-            overrides["graph_style"] = val
-
+    overrides.update(_load_display_env_overrides())
     overrides.update(_load_update_env_overrides())
 
     return overrides

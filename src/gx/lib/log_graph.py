@@ -566,18 +566,29 @@ class LogGraph:
         count: Minimum number of commits to include, or the maximum with `cap`.
         fold: Whether to collapse long runs of plain commits.
         cap: Whether `count` limits the window instead of setting its floor.
+        show_author: Whether to show authors, or None to use the `display.author`
+            setting and leave out a lone author.
     """
 
-    def __init__(self, count: int = 15, *, fold: bool = True, cap: bool = False) -> None:
+    def __init__(
+        self,
+        count: int = 15,
+        *,
+        fold: bool = True,
+        cap: bool = False,
+        show_author: bool | None = None,
+    ) -> None:
         self.count = count
         self.fold = fold
         self.cap = cap
+        self.show_author = show_author
 
     def render(self, width: int | None = None) -> list[Text]:
         """Fetch the graph from git and return one styled Text per line.
 
-        The author is shown only when the visible commits have more than one,
-        since a single author on every line adds width without information.
+        Unless `show_author` decides, authors are shown only when the visible commits
+        have more than one, since a single author on every line adds width without
+        information.
 
         Args:
             width: Available columns, used to drop trailing metadata before
@@ -606,7 +617,10 @@ class LogGraph:
 
         entries = [GraphEntry(commit=c, row=r) for c, r in zip(commits, rows, strict=True)]
         lines: list[GraphLine] = [*fold_entries(entries, fork_points)] if self.fold else [*entries]
-        authors = {line.commit.author for line in lines if isinstance(line, GraphEntry)}
+        show_author = self.show_author
+        if show_author is None:
+            authors = {line.commit.author for line in lines if isinstance(line, GraphEntry)}
+            show_author = config.show_author and len(authors) > 1
         charset = charset_for(config.graph_style, pp.console().encoding or "")
         context = build_log_context(
             {c.sha: c.parents for c in commits}, default=default, default_tip=tip, refs=refs
@@ -615,7 +629,7 @@ class LogGraph:
         now = int(time.time())
         out = [
             render_line(
-                line, charset, context=context, now=now, width=width, show_author=len(authors) > 1
+                line, charset, context=context, now=now, width=width, show_author=show_author
             )
             for line in lines
         ]
