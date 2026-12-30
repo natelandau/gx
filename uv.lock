@@ -422,7 +422,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "nclutils", specifier = ">=4.0.0,<5.0.0" },
+    { name = "nclutils", specifier = ">=5.0.0,<6.0.0" },
     { name = "rich", specifier = ">=15.0.0,<16.0.0" },
     { name = "typer", specifier = ">=0.29.3,<1.0.0" },
 ]
@@ -592,15 +592,14 @@ wheels = [
 
 [[package]]
 name = "nclutils"
-version = "4.0.0"
+version = "5.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "questionary" },
     { name = "rich" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/22/ec/0d75cd99604adb10fb5677de2c54f53d2c061afe4abb2b88b4f390949f53/nclutils-4.0.0.tar.gz", hash = "sha256:d8a36eb5eb8e722e2a137bb2850f863d623ceca2012bc521e3f45f33b6b522bf", size = 64582, upload-time = "2026-10-12T21:39:04.298Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1f/b8/cbde6c52d46a1e9dfc5e8456a1cbda72c58dfe5e2789fdf6a58ca004194d/nclutils-5.0.0.tar.gz", hash = "sha256:91b23b30ac2f3f598476ce065626b9e9d72ff52a16695d513bd0d33bea7e4b4f", size = 67584, upload-time = "2026-12-30T18:25:06.165Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c3/58/b31a7eb8e4715cdd20db8ec55287fcca2665e6545db0d8c62746c49a9458/nclutils-4.0.0-py3-none-any.whl", hash = "sha256:5ae1b6a7f1249a230c27a1e5ebb908d2561f1a3f92b35151f245152c6ed77b18", size = 72736, upload-time = "2026-10-12T21:39:03.298Z" },
+    { url = "https://files.pythonhosted.org/packages/41/4b/f9c53839d44c1c9566d7426820803ed8e68cb0094ed26b165b86ceac5ad7/nclutils-5.0.0-py3-none-any.whl", hash = "sha256:939c3cb40bed12ddd80d821f381ac7d41aac9d5f5526e4634ab33f2dbec32eed", size = 75532, upload-time = "2026-12-30T18:25:05.289Z" },
 ]
 
 [[package]]
