@@ -302,12 +302,11 @@ class TestFeatBranchMode:
             _create_branch(name="login")
 
     def test_checkout_failure_suggests_stash(self, mocker, capsys):
-        """Verify checkout failure from dirty tree suggests commit/stash."""
+        """Verify checkout failure from dirty tree names the files and suggests commit/stash."""
         # Given a dirty working tree that blocks checkout
         mocker.patch("gx.commands.feat.current_branch", return_value="main")
         mocker.patch("gx.commands.feat.default_branch", return_value="main")
         mocker.patch("gx.commands.feat.branch_exists", return_value=False)
-        mocker.patch("gx.commands.feat.is_dirty", autospec=True, return_value=True)
 
         def side_effect(*args: str, **kwargs: str) -> CompletedCommand:
             if args[0] == "fetch":
@@ -320,7 +319,10 @@ class TestFeatBranchMode:
                 return _completed(
                     returncode=1,
                     stdout="",
-                    stderr="error: checkout failed",
+                    stderr=(
+                        "error: Your local changes to the following files would be overwritten "
+                        "by checkout:\n\tapp.py\nAborting"
+                    ),
                 )
             return _completed(returncode=0, stdout="", stderr="")
 
@@ -333,6 +335,7 @@ class TestFeatBranchMode:
             _create_branch(name=None)
 
         captured = capsys.readouterr()
+        assert "app.py" in captured.err
         assert "stash" in captured.err.lower() or "commit" in captured.err.lower()
 
     def test_skips_fetch_when_local(self, mocker):

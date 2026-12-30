@@ -88,11 +88,14 @@ def pop_stash(*, repo: Path | None = None) -> None:
         StashRestoreError: If `git stash pop` fails; the entry stays in the stash.
     """
     result = git("stash", "pop", cwd=repo)
+    # Git reports conflicts on stdout, among status lines that do not explain the failure
+    conflicts = [line for line in result.stdout.splitlines() if line.startswith("CONFLICT")]
+    reasons = [*conflicts, *result.stderr.splitlines()]
     check_result(
         result=result,
         error_cls=StashRestoreError,
         repo=repo,
-        stderr=result.stderr or f"Command failed: {result.command_line}",
+        stderr="\n".join(reasons) or f"Command failed: {result.command_line}",
     )
 
 
@@ -135,7 +138,7 @@ def rollback(*, stashed: bool) -> NoReturn:
             pp.error(
                 "Could not restore stashed changes",
                 details=[
-                    err.stderr,
+                    *err.stderr.splitlines(),
                     "Your changes are still in the stash. Run 'git stash pop' to restore them",
                 ],
             )
@@ -171,8 +174,8 @@ def update_submodules(*, stashed: bool) -> None:
     with pp.step("Update submodules"):
         try:
             run_submodule_update()
-        except SubmoduleUpdateError:
-            pp.error("Failed to update submodules")
+        except SubmoduleUpdateError as err:
+            pp.error("Failed to update submodules", details=err.stderr.splitlines())
             rollback(stashed=stashed)
 
 
@@ -195,6 +198,7 @@ def unstash(*, stashed: bool) -> None:
             pp.warning(
                 "Could not cleanly restore stashed changes",
                 details=[
+                    *err.stderr.splitlines(),
                     "The git operation succeeded, but stashed changes conflict with the updated code",
                     "Run 'git stash show' to see stashed changes",
                     "Run 'git stash pop' to try again, or 'git stash drop' to discard",

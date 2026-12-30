@@ -168,6 +168,8 @@ Before it pushes, gx:
 
 `-f` uses `git push --force-with-lease`, not `--force`. The push fails if the remote branch has commits that you have not fetched, so you cannot overwrite work that you have not seen.
 
+If the pre-push hook stops the push, gx shows the hook's output.
+
 ### gx pull
 
 `gx pull` fetches the upstream and rebases the current branch onto it. Your uncommitted changes are kept.

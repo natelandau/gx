@@ -17,7 +17,7 @@ from gx.commands.push import (
 )
 from tests.conftest import create_tmp_commit
 
-from .conftest import _fail, _ok
+from .conftest import _completed, _fail, _ok
 
 GH_PROTECTED_STDERR = """remote: error: GH006: Protected branch update failed for refs/heads/main.
 remote: error: Changes must be made through a pull request.
@@ -56,7 +56,7 @@ class TestPushErrorDetails:
         stderr = "remote: \n" + GH_PROTECTED_STDERR + "\nremote: "
 
         # When
-        details = _push_error_details(stderr)
+        details = _push_error_details(_fail(stderr=stderr))
 
         # Then
         assert details == [
@@ -69,10 +69,26 @@ class TestPushErrorDetails:
     def test_keeps_remote_messages_starting_with_to(self):
         """Verify a server message beginning with "To" is not mistaken for the To <url> line."""
         # When
-        details = _push_error_details("remote: To push here, request write access.")
+        details = _push_error_details(_fail(stderr="remote: To push here, request write access."))
 
         # Then
         assert details == ["To push here, request write access."]
+
+    def test_omits_passing_hook_output_when_remote_rejects(self):
+        """Verify output of a hook that passed does not bury the remote's rejection."""
+        # Given
+        result = _completed(
+            argv=("git", "push"),
+            returncode=1,
+            stdout="check yaml....Passed",
+            stderr=" ! [rejected] main -> main (fetch first)",
+        )
+
+        # When
+        details = _push_error_details(result)
+
+        # Then
+        assert details == ["! [rejected] main -> main (fetch first)"]
 
 
 class TestPushFailureHint:
@@ -132,11 +148,20 @@ class TestPushFailureHint:
         assert "gx feat" not in hint
         assert "pull request" in hint
 
-    def test_unknown_failure_has_no_hint(self):
+    @pytest.mark.parametrize(
+        "stderr",
+        [
+            "something odd",
+            "error: src refspec main does not match any\nerror: failed to push some refs to 'origin'",
+            "fatal: the remote end hung up\nerror: failed to push some refs to 'origin'",
+        ],
+        ids=["unrecognized", "missing-refspec", "connection-lost"],
+    )
+    def test_unknown_failure_has_no_hint(self, stderr):
         """Verify an unrecognized failure falls back to a generic headline."""
         # When
         headline, hint = _push_failure_hint(
-            _fail(stderr="something odd"),
+            _fail(stderr=stderr),
             branch="main",
             remote_branch="main",
             default="main",

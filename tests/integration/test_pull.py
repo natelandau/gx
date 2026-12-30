@@ -101,6 +101,24 @@ class TestPullDivergence:
         assert result.exit_code == 0
         assert "diverged" in result.output.lower()
 
+    def test_pull_names_files_that_conflict_with_stash(self, tmp_git_repo: Path) -> None:
+        """Verify pull names the conflicting file when stashed changes do not apply."""
+        # Given a local edit to a file that the pulled commit also changes
+        shared = tmp_git_repo / "shared.txt"
+        create_tmp_commit(tmp_git_repo, "add shared", "shared.txt")
+        shared.write_text("remote edit\n")
+        _run_git("commit", "-am", "edit shared", cwd=tmp_git_repo)
+        push_tmp_branch(tmp_git_repo)
+        _run_git("reset", "--hard", "HEAD~1", cwd=tmp_git_repo)
+        shared.write_text("local edit\n")
+
+        # When
+        result = runner.invoke(app, ["pull"])
+
+        # Then
+        assert result.exit_code == 1
+        assert "Merge conflict in shared.txt" in result.output
+
     def test_pull_diverged_ask_non_tty_restores_stash(self, tmp_git_repo: Path) -> None:
         """Verify a diverged pull with no strategy restores the stash before exiting."""
         # Given origin/main and local main have diverged, and the tree is dirty
