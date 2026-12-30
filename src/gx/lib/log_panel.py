@@ -24,6 +24,7 @@ from rich.table import Table
 from rich.text import Text
 
 from gx.constants import LOG_ALL_REFS_ARGS
+from gx.lib.config import config
 from gx.lib.git import git
 from gx.lib.refs import parse_refs, read_remotes, remote_glyph, remote_of
 
@@ -94,8 +95,12 @@ def _remote_head_ref(remotes: Mapping[str, str]) -> tuple[str | None, str]:
     return None, ""
 
 
-def _make_table() -> Table:
-    """Create an invisible Rich Table for log column alignment."""
+def _make_table(*, show_author: bool) -> Table:
+    """Create an invisible Rich Table for log column alignment.
+
+    Args:
+        show_author: Whether to add the author column.
+    """
     table = Table(
         show_header=False,
         show_edge=False,
@@ -106,7 +111,8 @@ def _make_table() -> Table:
     table.add_column(style="yellow", no_wrap=True, width=7)
     table.add_column(style="green", no_wrap=True)
     table.add_column(no_wrap=False, ratio=1)
-    table.add_column(style="bold blue", no_wrap=True, justify="right")
+    if show_author:
+        table.add_column(style="bold blue", no_wrap=True, justify="right")
     return table
 
 
@@ -134,7 +140,14 @@ def _render_refs(entry: LogEntry, badges: _RemoteBadges) -> Text:
     return refs
 
 
-def _add_row(table: Table, entry: LogEntry, badges: _RemoteBadges, *, dim: bool = False) -> None:
+def _add_row(
+    table: Table,
+    entry: LogEntry,
+    badges: _RemoteBadges,
+    *,
+    show_author: bool,
+    dim: bool = False,
+) -> None:
     """Add a single commit row with inline ref badges to the table."""
     style = "dim" if dim else None
     subject_col = Text()
@@ -143,12 +156,14 @@ def _add_row(table: Table, entry: LogEntry, badges: _RemoteBadges, *, dim: bool 
         subject_col.append_text(_render_refs(entry, badges))
         subject_col.append(" ")
     subject_col.append(entry.subject, style=style)
-    table.add_row(
+    cells = [
         Text(entry.sha, style=style or "yellow"),
         Text(entry.relative_time, style=style or "green"),
         subject_col,
-        Text(entry.author, style=style or "bold"),
-    )
+    ]
+    if show_author:
+        cells.append(Text(entry.author, style=style or "bold"))
+    table.add_row(*cells)
 
 
 def _parse_entries(
@@ -223,6 +238,8 @@ class LogPanel:
         count: Number of commits to show.
         title: Panel title text.
         show_body: Whether to include commit bodies below each row.
+        show_author: Whether to show the author column, or None to use the
+            `display.author` setting.
     """
 
     def __init__(
@@ -231,10 +248,12 @@ class LogPanel:
         title: str = "Recent Commits",
         *,
         show_body: bool = False,
+        show_author: bool | None = None,
     ) -> None:
         self.count = count
         self.title = title
         self.show_body = show_body
+        self.show_author = config.show_author if show_author is None else show_author
 
     def render(self) -> Panel | None:
         """Fetch log data from git and return a styled Rich Panel.
@@ -279,18 +298,18 @@ class LogPanel:
         )
 
         if not self.show_body:
-            table = _make_table()
+            table = _make_table(show_author=self.show_author)
             for i, entry in enumerate(entries):
-                _add_row(table, entry, badges, dim=i < head_idx)
+                _add_row(table, entry, badges, show_author=self.show_author, dim=i < head_idx)
             return Panel(table, title=self.title, border_style="dim")
 
         renderables: list[Table | Text] = []
         for i, entry in enumerate(entries):
             dim = i < head_idx
-            row_table = _make_table()
-            _add_row(row_table, entry, badges, dim=dim)
+            row_table = _make_table(show_author=self.show_author)
+            _add_row(row_table, entry, badges, show_author=self.show_author, dim=dim)
             if entry.body:
-                row_table.add_row("", "", Text(entry.body, style="dim"), "")
+                row_table.add_row("", "", Text(entry.body, style="dim"))
                 renderables.append(row_table)
                 renderables.append(Text(""))
             else:

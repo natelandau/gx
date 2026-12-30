@@ -107,10 +107,13 @@ gx status -a     # include inactive branches in the table
 gx log                   # the newest 15 commits
 gx log -c 30             # the newest 30 commits
 gx log --full            # include commit bodies
+gx log --no-author       # leave out the author names
 gx log --graph           # branch graph, with long runs of commits folded
 gx log --graph --full    # branch graph with every commit
 gx log --graph -c 20     # the newest 20 commits, with no folding
 ```
+
+To hide the author names every time, set `display.author = false` in the [configuration](#configuration). `--author` then shows them for one command. The graph names authors only if the visible commits have more than one, unless you give `--author`.
 
 The graph goes back far enough to show where each local branch starts from the default branch. A long run of commits with no branch or tag folds into one line, for example `… 12 more commits on main`. If you give `-c`, the graph shows exactly that number of commits and folds nothing. Each branch except the default branch gets its own color, and a legend under the graph names them.
 
@@ -354,6 +357,7 @@ name = "origin"                            # remote for gx feat, a first gx push
 
 [display]
 nerd_font = true                           # Nerd Font icons for remote branches
+author = true                              # author names in gx log and gx info
 graph_style = "auto"                       # auto, unicode, branch-symbols, or ascii
 
 [integrate]
@@ -405,6 +409,7 @@ An environment variable overrides the matching setting for one command. Environm
 | `GX_WORKTREE_DIRECTORY` | `worktree.directory`  | `GX_WORKTREE_DIRECTORY=~/wt gx feat -w`          |
 | `GX_REMOTE_NAME`        | `remote.name`         | `GX_REMOTE_NAME=upstream gx push`                |
 | `GX_NERD_FONT`          | `display.nerd_font`   | `GX_NERD_FONT=false gx log`                      |
+| `GX_AUTHOR`             | `display.author`      | `GX_AUTHOR=false gx info`                        |
 | `GX_GRAPH_STYLE`        | `display.graph_style` | `GX_GRAPH_STYLE=ascii gx log --graph`            |
 | `GX_INTEGRATE_STRATEGY` | `integrate.strategy`  | `GX_INTEGRATE_STRATEGY=rebase gx pull`           |
 | `GX_UPDATE_DIRECTORIES` | `update.directories`  | `GX_UPDATE_DIRECTORIES=~/repos,~/work gx update` |

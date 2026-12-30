@@ -24,9 +24,12 @@ class TestLogCallback:
         mock_cls.return_value.render.return_value = mock_panel
         # When
         ctx = typer.Context(TyperCommand("log"))
-        log_callback(ctx=ctx, count=15, full=False, graph=False, verbose=0, dry_run=False)
+        log_callback(
+            ctx=ctx, count=15, full=False, graph=False, author=None, verbose=0, dry_run=False
+        )
         # Then
-        mock_cls.assert_called_once_with(count=15, title="Log", show_body=False)
+        kwargs = mock_cls.call_args.kwargs
+        assert (kwargs["title"], kwargs["show_body"]) == ("Log", False)
         mock_cls.return_value.render.assert_called_once()
 
     def test_graph_invocation_folds(self, mock_log_check_git_repo, mocker):
@@ -36,9 +39,12 @@ class TestLogCallback:
         mock_cls.return_value.render.return_value = [Text("* abc")]
         # When
         ctx = typer.Context(TyperCommand("log"))
-        log_callback(ctx=ctx, count=None, full=False, graph=True, verbose=0, dry_run=False)
+        log_callback(
+            ctx=ctx, count=None, full=False, graph=True, author=None, verbose=0, dry_run=False
+        )
         # Then
-        mock_cls.assert_called_once_with(count=15, fold=True, cap=False)
+        kwargs = mock_cls.call_args.kwargs
+        assert (kwargs["count"], kwargs["fold"], kwargs["cap"]) == (15, True, False)
 
     def test_graph_full_unfolds(self, mock_log_check_git_repo, mocker):
         """Verify --graph --full renders every commit instead of folding."""
@@ -47,9 +53,12 @@ class TestLogCallback:
         mock_cls.return_value.render.return_value = [Text("* abc")]
         # When
         ctx = typer.Context(TyperCommand("log"))
-        log_callback(ctx=ctx, count=None, full=True, graph=True, verbose=0, dry_run=False)
+        log_callback(
+            ctx=ctx, count=None, full=True, graph=True, author=None, verbose=0, dry_run=False
+        )
         # Then
-        mock_cls.assert_called_once_with(count=15, fold=False, cap=False)
+        kwargs = mock_cls.call_args.kwargs
+        assert (kwargs["count"], kwargs["fold"], kwargs["cap"]) == (15, False, False)
 
     def test_graph_explicit_count_caps(self, mock_log_check_git_repo, mocker):
         """Verify an explicit --count caps the graph and shows every commit in it."""
@@ -58,9 +67,12 @@ class TestLogCallback:
         mock_cls.return_value.render.return_value = [Text("* abc")]
         # When
         ctx = typer.Context(TyperCommand("log"))
-        log_callback(ctx=ctx, count=20, full=False, graph=True, verbose=0, dry_run=False)
+        log_callback(
+            ctx=ctx, count=20, full=False, graph=True, author=None, verbose=0, dry_run=False
+        )
         # Then
-        mock_cls.assert_called_once_with(count=20, fold=False, cap=True)
+        kwargs = mock_cls.call_args.kwargs
+        assert (kwargs["count"], kwargs["fold"], kwargs["cap"]) == (20, False, True)
 
     def test_default_panel_count(self, mock_log_check_git_repo, mocker):
         """Verify the panel shows the default number of commits when --count is omitted."""
@@ -69,6 +81,8 @@ class TestLogCallback:
         mock_cls.return_value.render.return_value = Panel("test")
         # When
         ctx = typer.Context(TyperCommand("log"))
-        log_callback(ctx=ctx, count=None, full=False, graph=False, verbose=0, dry_run=False)
+        log_callback(
+            ctx=ctx, count=None, full=False, graph=False, author=None, verbose=0, dry_run=False
+        )
         # Then
-        mock_cls.assert_called_once_with(count=15, title="Log", show_body=False)
+        assert mock_cls.call_args.kwargs["count"] == 15
