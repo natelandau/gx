@@ -65,7 +65,7 @@ FOLDERS_ARGUMENT: list[Path] | None = typer.Argument(
 DEPTH_OPTION: int | None = typer.Option(
     None,
     "--depth",
-    min=1,
+    ge=1,
     help="How many folder levels to search. Overrides update.depth.",
     show_default=False,
 )

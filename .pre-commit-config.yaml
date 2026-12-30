@@ -31,14 +31,14 @@ repos:
         args: [--strict, --config-file, .yamllint.yml]
 
   - repo: "https://github.com/astral-sh/ruff-pre-commit"
-    rev: v0.17.6
+    rev: v0.17.8
     hooks:
       - id: ruff-check
       - id: ruff-format
         args: [--check]
 
   - repo: "https://github.com/adhtruong/mirrors-typos"
-    rev: v1.52.2
+    rev: v1.53.0
     hooks:
       - id: typos
         args: ["--force-exclude"]
@@ -62,7 +62,7 @@ repos:
       - id: actionlint
 
   - repo: "https://github.com/shellcheck-py/shellcheck-py"
-    rev: v0.11.0.1-1
+    rev: v0.12.0.1
     hooks:
       - id: shellcheck
         args: [--check-sourced, --severity=warning]
