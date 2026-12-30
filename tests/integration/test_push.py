@@ -1,5 +1,7 @@
 """Integration tests for gx push command."""
 
+import pytest
+from nclutils.pp.emitter import Step
 from typer.testing import CliRunner
 
 from gx.cli import app
@@ -86,6 +88,31 @@ class TestPushIntegration:
         assert "permission denied" in result.output
         assert "--no-verify" in result.output
         assert "SSH key" not in result.output
+
+    @pytest.mark.parametrize(
+        ("verbosity_args", "is_shown"),
+        [([], True), (["-vv"], False)],
+        ids=["default", "streaming"],
+    )
+    def test_push_shows_hook_output_as_step_status(
+        self, tmp_git_repo, mocker, verbosity_args, is_shown
+    ):
+        """Verify hook output becomes the step status, unless it already streams to the terminal."""
+        # Given a pre-push hook that prints a line
+        install_tmp_rejecting_hook(
+            repo=tmp_git_repo, hook_name="pre-push", script="echo 'check yaml....Passed'"
+        )
+        create_tmp_branch(tmp_git_repo, "feat/test")
+        create_tmp_commit(tmp_git_repo, "new feature")
+        # Spied on because a status is drawn only in a terminal, which CliRunner is not
+        status = mocker.spy(Step, "status")
+
+        # When
+        runner.invoke(app, ["push", *verbosity_args])
+
+        # Then
+        shown = [call.args[1] for call in status.call_args_list]
+        assert ("check yaml....Passed" in shown) is is_shown
 
     def test_push_sends_current_branch_to_differently_named_upstream(self, tmp_git_repo):
         """Verify push publishes the current branch, not a local branch named like its upstream."""

@@ -168,7 +168,7 @@ Before it pushes, gx:
 
 `-f` uses `git push --force-with-lease`, not `--force`. The push fails if the remote branch has commits that you have not fetched, so you cannot overwrite work that you have not seen.
 
-If the pre-push hook stops the push, gx shows the hook's output.
+While the push runs, gx shows the latest line of output from git and the pre-push hook. To see all of it, use `-vv`. If the hook stops the push, gx shows the hook's full output.
 
 ### gx pull
 
