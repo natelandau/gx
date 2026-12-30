@@ -44,10 +44,10 @@ repos:
         args: ["--force-exclude"]
         stages: [commit-msg, pre-commit]
 
-  - repo: "https://github.com/gitleaks/gitleaks"
-    rev: v8.30.1
+  - repo: "https://github.com/betterleaks/betterleaks"
+    rev: v2.0.3
     hooks:
-      - id: gitleaks
+      - id: betterleaks
 
   - repo: "https://github.com/python-jsonschema/check-jsonschema"
     rev: "0.40.0"
@@ -77,10 +77,15 @@ repos:
     hooks:
       - id: committed
         stages: [commit-msg]
-      # Recheck every commit being pushed, which catches commits made with --no-verify
+      # Recheck every commit being pushed: --no-verify skips the check above, which also
+      # lets wip and fixup! commits through
       - id: committed
         name: committed (commits being pushed)
-        args: [--no-wip, --no-fixup, "origin/HEAD..HEAD"]
+        # The pushed ref can differ from the checked-out branch, and ^{commit} resolves an
+        # annotated tag, which committed cannot read. A shell expands the
+        # variable, because prek and pre-commit pass args literally.
+        entry: bash -c 'committed --no-wip --no-fixup "origin/HEAD..${PRE_COMMIT_TO_REF:-HEAD}^{commit}"'
+        args: []
         pass_filenames: false
         always_run: true
         stages: [pre-push]
