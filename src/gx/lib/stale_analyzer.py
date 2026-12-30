@@ -1,8 +1,8 @@
 """Stale branch and worktree analysis for cleanup.
 
 Provides StaleAnalyzer which identifies branches and worktrees eligible for
-cleanup based on merge status, upstream deletion, or emptiness. Used by the
-clean command.
+cleanup based on merge status (including squash merges), upstream deletion, or
+emptiness. Used by the clean command.
 
 Usage:
     from gx.lib.stale_analyzer import CleanCandidate, StaleAnalyzer
@@ -25,7 +25,7 @@ from nclutils.git import (
     tracking_branch,
 )
 
-from gx.lib.branch import comparison_ref, default_branch, has_commits
+from gx.lib.branch import default_branch, has_commits, history_refs, is_squash_merged
 from gx.lib.worktree import checked_out_branches, list_worktrees, read_worktree_entries
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ class CleanCandidate:
 
     Attributes:
         branch: The branch name.
-        reason: Why it's stale ('merged', 'gone', or 'empty').
+        reason: Why it's stale ('gone', 'merged', 'squash-merged', or 'empty').
         worktree: The WorktreeInfo if this candidate is a worktree, None for standalone branches.
     """
 
@@ -69,17 +69,39 @@ class StaleWorktrees(NamedTuple):
     skipped: list[CleanCandidate]
 
 
-def _classify_stale(*, is_gone: bool, is_merged: bool, is_empty_branch: bool) -> StaleReason | None:
-    """Determine why a branch is stale based on three status flags.
+def _stale_reason(
+    branch: str,
+    target_refs: tuple[str, ...],
+    *,
+    is_gone: bool,
+    is_merged: bool,
+    is_empty: bool,
+) -> StaleReason | None:
+    """Decide why a branch can be cleaned, keeping work that was never pushed.
 
-    Priority: gone > merged > empty. Returns None if none apply.
+    Priority: gone > merged > empty > squash-merged. The squash check runs last because it
+    is the only one that needs more git commands.
+
+    Args:
+        branch: The local branch to judge.
+        target_refs: Refs that together hold the default branch's history.
+        is_gone: Whether the branch's upstream was deleted.
+        is_merged: Whether the default branch contains the branch's tip.
+        is_empty: Whether the branch has no commits ahead of the default branch.
+
+    Returns:
+        StaleReason | None: Why the branch is stale, or None to keep it.
     """
     if is_gone:
         return "gone"
+    if tracking_branch(branch) is None:
+        return None
     if is_merged:
         return "merged"
-    if is_empty_branch:
+    if is_empty:
         return "empty"
+    if any(is_squash_merged(branch, ref) for ref in target_refs):
+        return "squash-merged"
     return None
 
 
@@ -111,8 +133,10 @@ class StaleAnalyzer:
             return StaleAnalysis(worktrees=[], branches=[], skipped=[])
 
         target = default_branch()
+        target_refs = history_refs(target)
+        merged = frozenset[str]().union(*(merged_branches(ref) for ref in target_refs))
         entries = read_worktree_entries()
-        stale_worktrees = self._find_stale_worktrees(target=target, entries=entries)
+        stale_worktrees = self._find_stale_worktrees(target, target_refs, merged, entries)
         # Git cannot delete a branch checked out in any worktree, including the main one
         # and locked ones whose folder is gone, which `list_worktrees` leaves out.
         worktree_branch_names = (
@@ -120,18 +144,28 @@ class StaleAnalyzer:
             | {c.branch for c in stale_worktrees.skipped}
             | checked_out_branches(entries)
         )
-        br_candidates = self._find_stale_branches(worktree_branch_names, target)
+        br_candidates = self._find_stale_branches(
+            target, target_refs, merged, worktree_branch_names
+        )
         return StaleAnalysis(
             worktrees=stale_worktrees.candidates,
             branches=br_candidates,
             skipped=stale_worktrees.skipped,
         )
 
-    def _find_stale_worktrees(self, target: str, entries: list[WorktreeEntry]) -> StaleWorktrees:
+    def _find_stale_worktrees(
+        self,
+        target: str,
+        target_refs: tuple[str, ...],
+        merged: frozenset[str],
+        entries: list[WorktreeEntry],
+    ) -> StaleWorktrees:
         """Identify stale worktrees for cleanup.
 
         Args:
-            target: The default branch that worktree branches are compared against.
+            target: The default branch, which is never a candidate.
+            target_refs: Refs that together hold the default branch's history.
+            merged: Branches merged into any of `target_refs`.
             entries: Worktree registrations read once by `analyze`.
 
         Returns:
@@ -152,13 +186,14 @@ class StaleAnalyzer:
             if wt.branch in self.protected or wt.branch == target:
                 continue
 
-            reason = _classify_stale(
-                is_gone=wt.is_gone, is_merged=wt.is_merged, is_empty_branch=wt.is_empty
+            reason = _stale_reason(
+                wt.branch,
+                target_refs,
+                is_gone=wt.is_gone,
+                is_merged=wt.is_merged or wt.branch in merged,
+                is_empty=wt.is_empty,
             )
             if reason is None:
-                continue
-
-            if reason != "gone" and tracking_branch(wt.branch) is None:
                 continue
 
             candidate = CleanCandidate(branch=wt.branch, reason=reason, worktree=wt)
@@ -171,15 +206,20 @@ class StaleAnalyzer:
         return StaleWorktrees(candidates=candidates, skipped=skipped)
 
     def _find_stale_branches(
-        self, worktree_branches: set[str], target: str
+        self,
+        target: str,
+        target_refs: tuple[str, ...],
+        merged: frozenset[str],
+        worktree_branches: set[str],
     ) -> list[CleanCandidate]:
         """Identify stale standalone branches (not tied to a worktree).
 
         Args:
+            target: The default branch, which is never a candidate.
+            target_refs: Refs that together hold the default branch's history.
+            merged: Branches merged into any of `target_refs`.
             worktree_branches: Branches checked out in a worktree, which git cannot delete.
-            target: The default branch that branches are compared against.
         """
-        merged = merged_branches(comparison_ref(target))
         gone = gone_branches()
 
         all_branches = all_local_branches()
@@ -190,17 +230,16 @@ class StaleAnalyzer:
             if branch == target or branch in self.protected or branch in worktree_branches:
                 continue
 
-            reason = _classify_stale(
+            reason = _stale_reason(
+                branch,
+                target_refs,
                 is_gone=branch in gone,
                 is_merged=branch in merged,
-                is_empty_branch=branch not in gone
+                is_empty=branch not in gone
                 and branch not in merged
-                and is_empty_branch(branch, target),
+                and is_empty_branch(branch, target_refs[0]),
             )
             if reason is None:
-                continue
-
-            if reason != "gone" and tracking_branch(branch) is None:
                 continue
 
             candidates.append(CleanCandidate(branch=branch, reason=reason))

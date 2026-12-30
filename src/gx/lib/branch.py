@@ -23,6 +23,7 @@ from nclutils.git import (
     branch_exists,
     current_branch,
     stash_counts,
+    tracking_branch,
 )
 from nclutils.git import default_branch as nc_default_branch
 
@@ -147,6 +148,140 @@ def comparison_ref(branch: str) -> str:
         return branch
     remote_ref = upstream_ref_name(config.remote_name, branch)
     return remote_ref if ref_exists(remote_ref) else branch
+
+
+def latest_ref(branch: str) -> str:
+    """Name the ref holding the newest known state of a branch, to see merges not yet pulled.
+
+    Args:
+        branch: The local branch, such as the default branch.
+
+    Returns:
+        str: The upstream ref when it exists locally, otherwise the comparison ref for
+            the local branch.
+    """
+    tracking = tracking_branch(branch)
+    if tracking is None:
+        return comparison_ref(branch)
+    upstream = upstream_ref_name(*tracking)
+    return upstream if ref_exists(upstream) else comparison_ref(branch)
+
+
+def history_refs(branch: str) -> tuple[str, ...]:
+    """Name the fewest refs that hold all known history of a branch, pushed or not.
+
+    Compare against each of them to find work merged locally as well as work merged on
+    the remote and not yet pulled.
+
+    Args:
+        branch: The local branch, such as the default branch.
+
+    Returns:
+        tuple[str, ...]: The newest ref, then the local ref when it has commits the newest lacks.
+    """
+    local = comparison_ref(branch)
+    latest = latest_ref(branch)
+    if local == latest or git("merge-base", "--is-ancestor", local, latest).ok:
+        return (latest,)
+    return (latest, local)
+
+
+def _equivalent_commits(target: str, combined: str) -> list[str]:
+    """List the target commits that git matches to a combined commit, ignoring whitespace.
+
+    Args:
+        target: The ref the branch may have landed on, such as the default branch.
+        combined: The commit that holds all changes of a branch.
+
+    Returns:
+        list[str]: The matching commits, empty when there are none or git fails.
+    """
+    # Checked first because it prints one line, where `rev-list` prints every target commit.
+    equivalent = git("cherry", target, combined)
+    if not equivalent.ok:
+        pp.debug(f"Could not compare {combined} with {target}: {equivalent.stderr}")
+        return []
+    if not equivalent.stdout.startswith("-"):
+        return []
+
+    marked = git("rev-list", "--cherry-mark", "--left-only", f"{target}...{combined}")
+    if not marked.ok:
+        pp.debug(f"Could not list commits of {target} that match {combined}: {marked.stderr}")
+        return []
+    return [line.removeprefix("=") for line in marked.stdout.splitlines() if line.startswith("=")]
+
+
+def _has_exact_changes(commit: str, combined: str) -> bool:
+    """Report whether a commit on the target already holds every change of a combined commit.
+
+    Git ignores whitespace when it matches commits, so a branch with an unmerged indentation
+    fix still matches its squash commit. This check keeps such a branch.
+
+    Args:
+        commit: The target commit that git matched to `combined`.
+        combined: The commit that holds all changes of a branch.
+
+    Returns:
+        bool: True when merging `combined` into `commit` changes nothing.
+    """
+    tree = git("rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}")
+    # Writes only objects that no ref points at
+    merged = git("merge-tree", "--write-tree", commit, combined, run_in_dry_run=True)
+    if not tree.ok or not merged.ok:
+        pp.debug(f"Commit {commit} does not merge cleanly with {combined}: {merged.stderr}")
+        return False
+    return merged.stdout == tree.stdout
+
+
+def is_squash_merged(branch: str, target: str) -> bool:
+    """Report whether one commit on the target holds all of a branch's changes.
+
+    A squash merge leaves no ancestry, so ``git branch --merged`` never lists the
+    branch. Any doubt, such as a failed git command or a squash commit that differs
+    from the branch, counts as not merged, so callers can delete on True.
+
+    Args:
+        branch: The local branch to check.
+        target: The ref the branch may have landed on, such as the default branch.
+
+    Returns:
+        bool: True when the target has a commit with the same changes as the whole branch.
+    """
+    # The full name keeps a tag that shares the branch's name from being checked instead.
+    branch_ref = f"refs/heads/{branch}"
+    merge_base = git("merge-base", target, branch_ref)
+    if not merge_base.ok:
+        pp.debug(f"Skip squash check of {branch}: no common commit with {target}")
+        return False
+
+    # Git treats all empty commits as equivalent, so a branch with no net change would match any.
+    if git("diff", "--quiet", merge_base.stdout, branch_ref).returncode != 1:
+        pp.debug(f"Skip squash check of {branch}: no changes found since {merge_base.stdout}")
+        return False
+
+    # `git cherry` compares single commits, so the branch is first combined into one that no
+    # ref points at. The fixed identity lets this work where user.name and user.email are unset.
+    combined = git(
+        "-c",
+        "user.name=gx",
+        "-c",
+        "user.email=gx@localhost",
+        "commit-tree",
+        f"{branch_ref}^{{tree}}",
+        "-p",
+        merge_base.stdout,
+        "-m",
+        f"Combined changes of {branch}",
+        run_in_dry_run=True,
+    )
+    if not combined.ok:
+        pp.debug(f"Skip squash check of {branch}: {combined.stderr}")
+        return False
+
+    return any(
+        _has_exact_changes(commit, combined.stdout)
+        for commit in _equivalent_commits(target, combined.stdout)
+    )
 
 
 def has_commits(*, repo: Path | None = None) -> bool:
@@ -317,8 +452,8 @@ def collect_branch_data(
                 is_current=is_current, wt_path=wt_path
             )
 
-        # The same test `gx clean` applies for merged and empty branches. Unlike clean,
-        # this also marks the current branch and worktree branches, which clean skips.
+        # Compares with the local default branch only, where `gx clean` also reads its upstream.
+        # Unlike clean, this also marks the current branch and worktree branches.
         is_merged = (
             branch != target
             and branch not in config.protected_branches

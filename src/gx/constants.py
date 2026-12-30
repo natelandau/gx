@@ -39,6 +39,7 @@ READ_ONLY_GIT_COMMANDS: frozenset[str] = frozenset(
         "shortlog",
         "check-ref-format",
         "check-ignore",
+        "cherry",
     }
 )
 
@@ -87,4 +88,4 @@ LOG_ALL_REFS_ARGS: tuple[str, ...] = (*LOG_REF_EXCLUDES, "--all")
 
 GH_TIMEOUT = 15
 
-StaleReason = Literal["gone", "merged", "empty"]
+StaleReason = Literal["gone", "merged", "squash-merged", "empty"]
