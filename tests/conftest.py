@@ -223,13 +223,19 @@ def create_tmp_stash(repo: Path, branch: str | None = None) -> None:
     _run_git("stash", "--include-untracked", cwd=repo)
 
 
-def install_tmp_rejecting_hook(repo: Path, hook_name: str) -> None:
-    """Install a git hook that always fails, so a test can prove gx skips or honors it."""
+def install_tmp_rejecting_hook(repo: Path, hook_name: str, *, script: str = "") -> None:
+    """Install a git hook that always fails, so a test can prove gx skips or honors it.
+
+    Args:
+        repo: Repository to install the hook in.
+        hook_name: The git hook to install, such as "pre-push".
+        script: Shell lines to run before the hook fails, such as an `echo` of its reason.
+    """
     # Outside the working tree, so the hooks never show as untracked files
     hooks = repo.parent / "hooks"
     hooks.mkdir(exist_ok=True)
     hook = hooks / hook_name
-    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.write_text(f"#!/bin/sh\n{script}\nexit 1\n")
     hook.chmod(0o755)
     # A local hooksPath overrides any global one on the developer's machine
     _run_git("config", "core.hooksPath", str(hooks), cwd=repo)

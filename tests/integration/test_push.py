@@ -66,6 +66,27 @@ class TestPushIntegration:
         assert result.exit_code == 0
         assert "1 commit(s)" in result.output
 
+    def test_push_shows_why_pre_push_hook_failed(self, tmp_git_repo):
+        """Verify a rejected push shows what the hook wrote to stdout and to stderr."""
+        # Given a hook that explains itself on both streams, in color
+        install_tmp_rejecting_hook(
+            repo=tmp_git_repo,
+            hook_name="pre-push",
+            script="printf '\\033[31mLine is too long\\033[0m [E501]\\n'\necho 'permission denied' >&2",
+        )
+        create_tmp_branch(tmp_git_repo, "feat/test")
+        create_tmp_commit(tmp_git_repo, "new feature")
+
+        # When
+        result = runner.invoke(app, ["push"])
+
+        # Then the hook is named as the cause, not the remote or its credentials
+        assert result.exit_code == 1
+        assert "Line is too long [E501]" in result.output
+        assert "permission denied" in result.output
+        assert "--no-verify" in result.output
+        assert "SSH key" not in result.output
+
     def test_push_sends_current_branch_to_differently_named_upstream(self, tmp_git_repo):
         """Verify push publishes the current branch, not a local branch named like its upstream."""
         # Given a branch that tracks origin/feat/upstream-name, and a local branch of that name

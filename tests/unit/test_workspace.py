@@ -14,6 +14,7 @@ from gx.lib.workspace import (
     run_submodule_update,
     stash_changes,
     stash_if_dirty,
+    update_submodules,
 )
 
 from .conftest import _fail, _ok
@@ -158,6 +159,21 @@ class TestRunSubmoduleUpdate:
             run_submodule_update(repo=tmp_path)
 
         assert excinfo.value.stderr == "fatal: bad url"
+
+    def test_update_submodules_shows_git_error(self, tmp_path, mocker, capsys):
+        """Verify a command stopped by a failed submodule update shows git's reason."""
+        (tmp_path / ".gitmodules").touch()
+        mocker.patch("gx.lib.workspace.repo_root", autospec=True, return_value=tmp_path)
+        mocker.patch(
+            "gx.lib.workspace.git",
+            autospec=True,
+            return_value=_fail("fatal: bad url", argv=("git", "submodule", "update")),
+        )
+
+        with pytest.raises(typer.Exit):
+            update_submodules(stashed=False)
+
+        assert "fatal: bad url" in capsys.readouterr().err
 
     def test_skips_without_gitmodules(self, tmp_path, mocker):
         """Verify no git command runs when the repository has no submodules."""

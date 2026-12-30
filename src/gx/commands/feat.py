@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 import typer
 from nclutils import pp
-from nclutils.git import ahead_behind, branch_exists, current_branch, is_dirty
+from nclutils.git import ahead_behind, branch_exists, current_branch
 from nclutils.sh import ShellCommandError
 
 from gx.lib.branch import default_branch, has_commits
@@ -236,10 +236,13 @@ def _create_branch(name: str | None, *, local: bool = False) -> None:
     with pp.step(f"Create branch {feat_branch} from {start_point}"):
         result = git("checkout", "--no-track", "-b", feat_branch, start_point)
         if not result.ok:
-            if is_dirty():
+            if "would be overwritten" in result.stderr:
                 pp.error(
                     "Checkout failed due to uncommitted changes that conflict with the target branch",
-                    details=["Commit or stash your changes first, then try again"],
+                    details=[
+                        *result.stderr.splitlines(),
+                        "Commit or stash your changes first, then try again",
+                    ],
                 )
             else:
                 pp.error(result.stderr or f"Failed to create branch {feat_branch}")

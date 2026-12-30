@@ -8,6 +8,7 @@ import typer
 from nclutils import pp
 from nclutils.git import current_branch, tracking_branch
 from rich.prompt import Confirm
+from rich.text import Text
 
 from gx.lib.branch import default_branch
 from gx.lib.config import config
@@ -20,6 +21,9 @@ if TYPE_CHECKING:
     from nclutils.sh import CompletedCommand
 
 CONTEXT_SETTINGS = {"help_option_names": ["-h", "--help"]}
+
+# Starts the summary line git prints for a ref the push did not update
+_REJECTED_REF_MARKER = "! ["
 
 app = typer.Typer(rich_markup_mode="rich", context_settings=CONTEXT_SETTINGS)
 
@@ -97,17 +101,23 @@ def _warn_dirty_tree() -> None:
     pp.warning(f"{' and '.join(parts)} won't be included in this push.")
 
 
-def _push_error_details(stderr: str) -> list[str]:
-    """Reduce git push stderr to the lines that explain the failure.
+def _push_error_details(result: CompletedCommand) -> list[str]:
+    """Reduce a failed push's output to the lines that explain the failure.
 
     Drops blank ``remote:`` padding and the ``To <url>`` line, and strips the
     ``remote:`` prefix so server messages read as plain text.
 
     Args:
-        stderr: The stderr captured from ``git push``.
+        result: The failed ``git push`` result.
     """
     details: list[str] = []
-    for raw in stderr.splitlines():
+    # A pre-push hook writes to git's stdout. A rejected ref means the hook passed, so its
+    # output would only bury the remote's reason.
+    if _REJECTED_REF_MARKER not in result.stderr:
+        # Hooks can force color, and raw escape codes would break the detail layout
+        plain_lines = (Text.from_ansi(line).plain for line in result.stdout.splitlines())
+        details.extend(line.rstrip() for line in plain_lines if line.strip())
+    for raw in result.stderr.splitlines():
         line = raw.strip()
         if line.startswith("remote:"):
             line = line.removeprefix("remote:").strip()
@@ -117,6 +127,21 @@ def _push_error_details(stderr: str) -> list[str]:
             continue
         details.append(line)
     return details
+
+
+def _is_stopped_by_hook(stderr: str) -> bool:
+    """Return True if a local pre-push hook, not git or the remote, stopped the push.
+
+    Git never names the hook. It prints only its closing "failed to push" line, without the
+    rejected ref, fatal error, or unknown refspec that accompanies every other failure.
+
+    Args:
+        stderr: The stderr captured from ``git push``.
+    """
+    other_causes = (_REJECTED_REF_MARKER, "fatal:", "error: src refspec")
+    return "error: failed to push some refs" in stderr and not any(
+        cause in stderr for cause in other_causes
+    )
 
 
 def _push_failure_hint(
@@ -131,6 +156,13 @@ def _push_failure_hint(
         default: The repository's default branch.
         force: Whether the push used --force-with-lease.
     """
+    # Checked first, because a hook's own message can contain any of the phrases matched below
+    if _is_stopped_by_hook(result.stderr):
+        return (
+            "The pre-push hook stopped the push.",
+            "Fix what the hook reported, then push again. To skip the hook, use `gx push --no-verify`.",
+        )
+
     stderr = result.stderr.lower()
 
     # GH006 is GitHub's protected-branch rejection, GH013 its repository-ruleset rejection
@@ -181,7 +213,7 @@ def _report_push_failure(
     headline, hint = _push_failure_hint(
         result, branch=branch, remote_branch=remote_branch, default=default, force=force
     )
-    details = _push_error_details(result.stderr) or [f"Command failed: {result.command_line}"]
+    details = _push_error_details(result) or [f"Command failed: {result.command_line}"]
     if hint:
         details.append(hint)
     pp.error(headline, details=details)
