@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from gx.lib.config import config
-from gx.lib.stale_analyzer import StaleAnalyzer, _classify_stale
+from gx.lib.stale_analyzer import StaleAnalyzer, _stale_reason
 from gx.lib.worktree import WorktreeInfo
 
 if TYPE_CHECKING:
@@ -20,6 +20,7 @@ def _no_checked_out_branches(mocker: MockerFixture) -> None:
     """Keep the analyzer from reading the real repository's worktree registrations."""
     mocker.patch("gx.lib.stale_analyzer.checked_out_branches", return_value=frozenset())
     mocker.patch("gx.lib.stale_analyzer.read_worktree_entries", return_value=[])
+    mocker.patch("gx.lib.stale_analyzer.history_refs", return_value=("main",))
 
 
 def _worktree(
@@ -454,20 +455,19 @@ class TestStaleBranches:
         assert br_candidates[0].reason == "empty"
 
 
-class TestClassifyStale:
-    """Tests for _classify_stale()."""
+class TestStaleReason:
+    """Tests for _stale_reason()."""
 
-    def test_gone_takes_priority(self):
-        """Verify gone is returned when branch is both gone and merged."""
-        reason = _classify_stale(is_gone=True, is_merged=True, is_empty_branch=True)
-        assert reason == "gone"
+    @pytest.mark.parametrize(
+        ("is_gone", "is_merged", "expected"),
+        [(True, True, "gone"), (False, True, "merged"), (False, False, "empty")],
+    )
+    def test_reports_highest_priority_reason(self, mocker, is_gone, is_merged, expected):
+        """Verify a branch that is stale in several ways gets one reason, by priority."""
+        mocker.patch("gx.lib.stale_analyzer.tracking_branch", return_value=("origin", "x"))
 
-    def test_merged_over_empty(self):
-        """Verify merged takes priority over empty."""
-        reason = _classify_stale(is_gone=False, is_merged=True, is_empty_branch=True)
-        assert reason == "merged"
+        reason = _stale_reason(
+            "feat/1", ("main",), is_gone=is_gone, is_merged=is_merged, is_empty=True
+        )
 
-    def test_returns_none_for_non_stale(self):
-        """Verify None when no flags are set."""
-        reason = _classify_stale(is_gone=False, is_merged=False, is_empty_branch=False)
-        assert reason is None
+        assert reason == expected

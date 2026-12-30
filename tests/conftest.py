@@ -145,12 +145,15 @@ def checkout_tmp_branch(repo: Path, name: str) -> None:
 
 
 def create_tmp_commit(
-    repo: Path, message: str = "test commit", filename: str | None = None
+    repo: Path,
+    message: str = "test commit",
+    filename: str | None = None,
+    content: str | None = None,
 ) -> None:
-    """Create a file, stage, and commit. Auto-generates filename if not given."""
+    """Write a file, stage, and commit. Auto-generates filename and content if not given."""
     if filename is None:
         filename = f"file-{uuid.uuid4().hex[:8]}.txt"
-    (repo / filename).write_text(f"content for {filename}\n")
+    (repo / filename).write_text(f"content for {filename}\n" if content is None else content)
     _run_git("add", filename, cwd=repo)
     _run_git("commit", "-m", message, cwd=repo)
 
@@ -172,6 +175,13 @@ def merge_tmp_branch(repo: Path, source: str, into: str) -> None:
     _run_git("merge", source, "--no-ff", "-m", f"Merge {source} into {into}", cwd=repo)
 
 
+def squash_merge_tmp_branch(repo: Path, source: str, into: str) -> None:
+    """Land source on target as one squash commit. Checks out `into` and stays on it."""
+    _run_git("checkout", into, cwd=repo)
+    _run_git("merge", "--squash", source, cwd=repo)
+    _run_git("commit", "-m", f"Squash {source}", cwd=repo)
+
+
 def delete_tmp_remote_branch(repo: Path, name: str) -> None:
     """Delete a branch on the remote and prune tracking refs.
 
@@ -191,9 +201,9 @@ def reset_tmp_branch(repo: Path, ref: str) -> None:
     _run_git("reset", "--hard", ref, cwd=repo)
 
 
-def unset_tmp_upstream(repo: Path) -> None:
-    """Remove the current branch's upstream, so a pull has nothing to pull from."""
-    _run_git("branch", "--unset-upstream", cwd=repo)
+def unset_tmp_upstream(repo: Path, name: str | None = None) -> None:
+    """Remove the upstream of the current or named branch, as if it was never pushed."""
+    _run_git("branch", "--unset-upstream", *([name] if name else []), cwd=repo)
 
 
 def create_tmp_worktree(repo: Path, branch: str, worktree_path: Path | None = None) -> Path:

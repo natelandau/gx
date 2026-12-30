@@ -22,6 +22,7 @@ def _no_checked_out_branches(mocker: MockerFixture) -> None:
     """Keep the analyzer from reading the real repository's worktree registrations."""
     mocker.patch("gx.lib.stale_analyzer.checked_out_branches", return_value=frozenset())
     mocker.patch("gx.lib.stale_analyzer.read_worktree_entries", return_value=[])
+    mocker.patch("gx.lib.stale_analyzer.history_refs", return_value=("main",))
 
 
 def _worktree(

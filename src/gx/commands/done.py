@@ -14,11 +14,10 @@ from nclutils.git import (
     gone_branches,
     is_dirty,
     merged_branches,
-    tracking_branch,
 )
 from rich.prompt import Confirm
 
-from gx.lib.branch import comparison_ref, default_branch, upstream_ref_name
+from gx.lib.branch import comparison_ref, default_branch, is_squash_merged, latest_ref
 from gx.lib.git import check_git_repo, get_dry_run, git, set_dry_run
 from gx.lib.github import pr_state
 from gx.lib.nclutils_logging import set_verbosity
@@ -137,33 +136,11 @@ def _delete_branch(branch: str) -> None:
             pp.warning(f"Could not delete branch {branch}: {result.stderr}")
 
 
-def _latest_target_ref(target: str) -> str:
-    """Name the ref holding the newest known state of the default branch.
-
-    The local default branch is not pulled until after verification, so a merge made
-    on the remote shows only on its upstream ref.
-
-    Args:
-        target: The local default branch.
-
-    Returns:
-        str: The upstream ref when it exists locally, otherwise the comparison ref for
-            the local branch.
-    """
-    tracking = tracking_branch(target)
-    if tracking is None:
-        return comparison_ref(target)
-    upstream = upstream_ref_name(*tracking)
-    if git("rev-parse", "--verify", "--quiet", upstream).ok:
-        return upstream
-    return comparison_ref(target)
-
-
 def _verify_merged(branch: str, target: str) -> None:
     """Confirm the branch has been merged before destructive cleanup, prompting if unsure.
 
     Checks signals in order of authority: gh PR state, then upstream deletion, then a
-    traditional merge commit. If no signal confirms the merge, prompt the user with a
+    merge commit or squash commit. If no signal confirms the merge, prompt the user with a
     platform-agnostic message showing the count of commits not in target.
 
     Args:
@@ -189,7 +166,12 @@ def _verify_merged(branch: str, target: str) -> None:
                 f"Could not refresh remote refs, so merge detection uses the last fetch: "
                 f"{fetch_result.stderr}"
             )
-        if branch in gone_branches() or branch in merged_branches(_latest_target_ref(target)):
+        target_ref = latest_ref(target)
+        if (
+            branch in gone_branches()
+            or branch in merged_branches(target_ref)
+            or is_squash_merged(branch, target_ref)
+        ):
             return
 
     n_ahead, _ = ahead_behind(branch, comparison_ref(target))
@@ -215,7 +197,7 @@ def done(
 
     Use after your PR has been merged on the remote. Checks out the default branch, pulls the latest changes, and deletes the feature branch you were on.
 
-    Before deleting, verifies the branch was actually merged using (in order) the gh PR state, an upstream-deleted (`[gone]`) marker, or a traditional merge commit. If no signal confirms the merge, you'll be prompted before deletion. Pass --force to skip the check.
+    Before deleting, verifies the branch was actually merged using (in order) the gh PR state, an upstream-deleted (`[gone]`) marker, or a merge commit or squash commit on the default branch. If no signal confirms the merge, you'll be prompted before deletion. Pass --force to skip the check.
 
     If run from a worktree, removes the worktree first, then switches to the main working directory to pull and clean up. Prints a cd command since your shell will still be in the deleted directory.
 

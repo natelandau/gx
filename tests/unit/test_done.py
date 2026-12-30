@@ -109,8 +109,8 @@ def _patch_verification(
     merged_set = frozenset({"feature-x"}) if is_merged_value else frozenset()
     mocker.patch("gx.commands.done.gone_branches", autospec=True, return_value=gone_set)
     mocker.patch("gx.commands.done.merged_branches", autospec=True, return_value=merged_set)
-    # No upstream on the default branch keeps the merge check on the local ref and out of git.
-    mocker.patch("gx.commands.done.tracking_branch", autospec=True, return_value=None)
+    mocker.patch("gx.commands.done.latest_ref", autospec=True, return_value="main")
+    mocker.patch("gx.commands.done.is_squash_merged", autospec=True, return_value=False)
     return mocker.patch("gx.commands.done.Confirm.ask", autospec=True, return_value=confirm)
 
 

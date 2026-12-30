@@ -164,6 +164,7 @@ def clean(
     [bold]Stale branch criteria:[/bold]
 
     - [bold]merged[/bold] -- fully merged into the default branch
+    - [bold]squash-merged[/bold] -- all of its changes landed on the default branch as one commit
     - [bold]gone[/bold] -- upstream tracking branch was deleted on the remote
     - [bold]empty[/bold] -- zero commits ahead of the default branch
 

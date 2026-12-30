@@ -16,7 +16,7 @@ gx is a command-line tool that runs the git workflows you use every day with saf
 ## Requirements
 
 - Python 3.13 or later.
-- git, on your `PATH`.
+- git, on your `PATH`. `gx clean` and `gx done` need git 2.38 or later to find squash-merged branches.
 - Optional: the [GitHub CLI](https://cli.github.com) (`gh`). If `gh` is installed, `gx info` shows a GitHub panel and `gx done` uses the pull request state to confirm a merge.
 - Optional: a [Nerd Font](https://www.nerdfonts.com) in your terminal, for host icons on remote branches. See [Icons](#icons).
 
@@ -130,7 +130,7 @@ The graph uses these marks:
 | `merged`, `gone` (dim)  | The branch is merged, or its upstream was deleted.                  |
 | `local` (in the legend) | The branch has no upstream.                                         |
 
-Commits that your checkout does not contain are dim, and the subjects of commits on your current branch are bold. If `gx clean` can delete branches, a line under the legend says how many. That count leaves out empty branches and branches in worktrees with uncommitted changes, because `gx clean` skips those by default.
+Commits that your checkout does not contain are dim, and the subjects of commits on your current branch are bold. If `gx clean` can delete branches, a line under the legend says how many. That count leaves out squash-merged branches, empty branches, branches in worktrees with uncommitted changes, and branches merged on the remote that you did not pull.
 
 ### gx feat
 
@@ -285,10 +285,13 @@ Use the full path to `gx`, because the `PATH` that cron uses does not include `~
 `gx clean` deletes branches and worktrees that you do not need. gx fetches with `--prune` first, and then finds branches that are:
 
 - Merged into the default branch.
+- Squash-merged: one commit on the default branch has all the changes of the branch. If that commit has different changes, for example after you resolve a conflict, gx keeps the branch.
 - Gone: the upstream branch was deleted on the remote.
 - Empty: the branch has no commits that are not on the default branch.
 
-A merged or empty branch counts only if it has an upstream, so `gx clean` does not delete local work that you never pushed.
+gx looks for merges in your local default branch and in its upstream, so you do not need to pull first.
+
+A merged, squash-merged, or empty branch counts only if it has an upstream, so `gx clean` does not delete local work that you never pushed.
 
 ```sh
 gx clean         # show the branches and ask before deleting
@@ -312,7 +315,7 @@ gx done -n       # preview the steps
 Before it deletes the branch, gx makes sure that the branch merged:
 
 - If `gh` reports the pull request as merged, the branch merged.
-- If `gh` has no pull request for the branch, or is not installed, gx fetches. The branch merged if its upstream was deleted on the remote, or if git reports it as merged into the default branch.
+- If `gh` has no pull request for the branch, or is not installed, gx fetches. The branch merged if its upstream was deleted on the remote, or if the default branch has its commits, or has one commit with all its changes.
 
 If gx cannot find a merge, it asks you before it deletes the branch. This includes a pull request that `gh` reports as open or closed. `-f` skips the merge check.
 

@@ -103,8 +103,9 @@ def git(
         *args: Git subcommand and arguments (e.g., "push", "origin", "main").
         cwd: Working directory for the command. Defaults to None (uses process cwd).
         run_in_dry_run: Execute even in dry-run mode. Use for a command such as
-            `fetch` that changes only remote-tracking refs, so a dry-run preview
-            reads the same remote state a real run would. Defaults to False.
+            `fetch` that changes only remote-tracking refs, or one that writes only
+            objects no ref points at, so a dry-run preview reads the same state a real
+            run would. Defaults to False.
         on_line: Called with each line of output as it arrives, from a background thread,
             for example to show progress. Not called with -vv, which already shows every
             line, or for a command that dry-run mode skips. Defaults to None.

@@ -1,5 +1,6 @@
 """Integration tests for gx done command."""
 
+import pytest
 from nclutils.git import branch_exists
 from typer.testing import CliRunner
 
@@ -12,6 +13,7 @@ from tests.conftest import (
     merge_tmp_branch,
     push_tmp_branch,
     reset_tmp_branch,
+    squash_merge_tmp_branch,
     unset_tmp_upstream,
 )
 
@@ -60,13 +62,15 @@ class TestDoneFromBranch:
         result = runner.invoke(app, ["done"])
         assert result.exit_code == 1
 
-    def test_done_detects_merge_commit_not_yet_pulled(self, tmp_git_repo):
+    @pytest.mark.parametrize("merge", [merge_tmp_branch, squash_merge_tmp_branch])
+    def test_done_detects_merge_not_yet_pulled(self, tmp_git_repo, merge):
         """Verify done accepts a branch merged on the remote before local main is pulled."""
         # Given feat/done merged into origin/main while local main is still behind
         create_tmp_branch(tmp_git_repo, "feat/done")
         create_tmp_commit(tmp_git_repo, "feature work")
+        create_tmp_commit(tmp_git_repo, "more feature work")
         push_tmp_branch(tmp_git_repo)
-        merge_tmp_branch(tmp_git_repo, "feat/done", into="main")
+        merge(tmp_git_repo, "feat/done", into="main")
         push_tmp_branch(tmp_git_repo, "main")
         reset_tmp_branch(tmp_git_repo, "HEAD~1")
         checkout_tmp_branch(tmp_git_repo, "feat/done")
