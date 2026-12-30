@@ -21,13 +21,15 @@ if TYPE_CHECKING:
 
     from gx.lib.graph_layout import Pipe
 
+# Bright green and yellow are nearly invisible on many light themes, and plain blue on many
+# dark ones.
 PALETTE: tuple[str, ...] = (
     "cyan",
     "magenta",
     "bright_blue",
     "red",
-    "bright_green",
-    "bright_yellow",
+    "green",
+    "yellow",
 )
 DIM = "dim"
 REMOTE_REF_PREFIX = "refs/remotes/"
